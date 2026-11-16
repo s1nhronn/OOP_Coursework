@@ -1,0 +1,224 @@
+package com.aggregator.storage;
+
+import com.aggregator.model.StorageFormat;
+import com.aggregator.model.UnifiedRecord;
+import com.aggregator.model.WriteMode;
+import com.fasterxml.jackson.databind.MappingIterator;
+import com.fasterxml.jackson.dataformat.csv.CsvMapper;
+import com.fasterxml.jackson.dataformat.csv.CsvParser;
+import com.fasterxml.jackson.dataformat.csv.CsvSchema;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.OpenOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+public final class CsvDataStorage implements DataStorage {
+
+    static final CsvSchema SCHEMA = CsvSchema.builder()
+            .addColumn("source")
+            .addColumn("externalId")
+            .addColumn("title")
+            .addColumn("category")
+            .addColumn("summary")
+            .addNumberColumn("metricValue")
+            .addColumn("metricUnit")
+            .addColumn("url")
+            .addColumn("eventTime")
+            .addColumn("fetchedAt")
+            .addColumn("tags")
+            .build();
+
+    private static final String EXPECTED_HEADER = String.join(",", SCHEMA.getColumnNames());
+
+    private final CsvMapper mapper;
+
+    public CsvDataStorage(CsvMapper mapper) {
+        this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
+    }
+
+    @Override
+    public StorageFormat getFormat() {
+        return StorageFormat.CSV;
+    }
+
+    @Override
+    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) {
+        boolean appendToExisting = mode == WriteMode.APPEND && StorageFiles.hasContent(path);
+        boolean addLeadingNewline = false;
+        if (appendToExisting) {
+            verifyHeader(path);
+            if (records.isEmpty()) {
+                return;
+            }
+            addLeadingNewline = !endsWithNewline(path);
+        }
+
+        CsvSchema schema = appendToExisting ? SCHEMA.withoutHeader() : SCHEMA.withHeader();
+        OpenOption[] options = appendToExisting
+                ? new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.APPEND }
+                : new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
+                        StandardOpenOption.WRITE };
+
+        List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
+
+        StorageFiles.ensureParentDirectories(path);
+        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8, options)) {
+            if (addLeadingNewline) {
+                writer.write('\n');
+            }
+            mapper.writer(schema).writeValue(writer, rows);
+        } catch (IOException e) {
+            throw new StorageException("Cannot write CSV file " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public List<UnifiedRecord> readAll(Path path) {
+        StorageFiles.requireReadableFile(path);
+        if (!StorageFiles.hasContent(path)) {
+            return List.of();
+        }
+        verifyHeader(path);
+        try (MappingIterator<CsvRow> iterator = mapper.readerFor(CsvRow.class)
+                .with(SCHEMA.withHeader())
+                .with(CsvParser.Feature.EMPTY_STRING_AS_NULL)
+                .readValues(path.toFile())) {
+            return iterator.readAll().stream()
+                    .map(CsvRow::toRecord)
+                    .toList();
+        } catch (IOException | RuntimeException e) {
+            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static void verifyHeader(Path path) {
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String header = reader.readLine();
+            if (header == null || !header.strip().equals(EXPECTED_HEADER)) {
+                throw new StorageException("Unexpected CSV header in " + path
+                        + ". Expected: " + EXPECTED_HEADER + ", but was: " + header);
+            }
+        } catch (IOException e) {
+            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static boolean endsWithNewline(Path path) {
+        try (SeekableByteChannel channel = Files.newByteChannel(path, StandardOpenOption.READ)) {
+            long size = channel.size();
+            if (size == 0) {
+                return true;
+            }
+            channel.position(size - 1);
+            ByteBuffer buffer = ByteBuffer.allocate(1);
+            channel.read(buffer);
+            byte last = buffer.get(0);
+            return last == '\n' || last == '\r';
+        } catch (IOException e) {
+            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    static String encodeTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < tags.size(); i++) {
+            if (i > 0) {
+                sb.append(';');
+            }
+            String tag = tags.get(i);
+            for (int j = 0; j < tag.length(); j++) {
+                char c = tag.charAt(j);
+                if (c == '\\' || c == ';') {
+                    sb.append('\\');
+                }
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    static List<String> decodeTags(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<String> tags = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean escaped = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (escaped) {
+                current.append(c);
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == ';') {
+                tags.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        if (escaped) {
+            current.append('\\');
+        }
+        tags.add(current.toString());
+        return List.copyOf(tags);
+    }
+
+    record CsvRow(
+            String source,
+            String externalId,
+            String title,
+            String category,
+            String summary,
+            Double metricValue,
+            String metricUnit,
+            String url,
+            Instant eventTime,
+            Instant fetchedAt,
+            String tags) {
+        static CsvRow from(UnifiedRecord record) {
+            return new CsvRow(
+                    record.source(),
+                    record.externalId(),
+                    record.title(),
+                    record.category(),
+                    record.summary(),
+                    record.metricValue(),
+                    record.metricUnit(),
+                    record.url(),
+                    record.eventTime(),
+                    record.fetchedAt(),
+                    encodeTags(record.tags()));
+        }
+
+        UnifiedRecord toRecord() {
+            return new UnifiedRecord(
+                    source,
+                    externalId,
+                    title,
+                    category,
+                    summary,
+                    metricValue,
+                    metricUnit,
+                    url,
+                    eventTime,
+                    fetchedAt,
+                    decodeTags(tags));
+        }
+    }
+}
