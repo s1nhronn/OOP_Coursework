@@ -23,7 +23,7 @@ public final class StorageRegistry {
         }
     }
 
-    public DataStorage get(StorageFormat format) {
+    public DataStorage get(StorageFormat format) throws StorageException {
         DataStorage storage = storages.get(format);
         if (storage == null) {
             throw new StorageException("No storage registered for format " + format);
@@ -31,7 +31,7 @@ public final class StorageRegistry {
         return storage;
     }
 
-    public StorageFormat resolveFormat(Optional<StorageFormat> explicitFormat, Path path) {
+    public StorageFormat resolveFormat(Optional<StorageFormat> explicitFormat, Path path) throws StorageException {
         if (explicitFormat.isPresent()) {
             return explicitFormat.get();
         }

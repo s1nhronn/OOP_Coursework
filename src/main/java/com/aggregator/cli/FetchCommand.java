@@ -5,17 +5,19 @@ import com.aggregator.model.FetchAndSaveReport;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.StorageFormat;
 import com.aggregator.model.WriteMode;
+import com.aggregator.storage.StorageException;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 
-@Command(name = "fetch", mixinStandardHelpOptions = true, description = "Poll the selected APIs in parallel and save the records to a file.")
+@Command(name = "fetch", mixinStandardHelpOptions = true, description = "Poll the selected APIs and save the records to a file.")
 public final class FetchCommand implements Callable<Integer> {
 
     static final class SourceSelection {
@@ -26,7 +28,7 @@ public final class FetchCommand implements Callable<Integer> {
         boolean all;
     }
 
-    @ArgGroup(exclusive = true, multiplicity = "1")
+    @ArgGroup(multiplicity = "1")
     SourceSelection selection;
 
     @Option(names = "--format", paramLabel = "FORMAT", description = "Output format: ${COMPLETION-CANDIDATES}. "
@@ -52,7 +54,7 @@ public final class FetchCommand implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() {
+    public Integer call() throws IOException, StorageException, InterruptedException {
         FetchOptions options = new FetchOptions(limit);
         Path outputPath = output != null ? output : CliDefaults.defaultDataFile(format);
         List<String> names = selection.names != null ? selection.names : List.of();

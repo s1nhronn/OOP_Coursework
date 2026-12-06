@@ -1,5 +1,6 @@
 package com.aggregator.source;
 
+import com.aggregator.http.ApiHttpException;
 import com.aggregator.http.HttpClientGateway;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
@@ -7,13 +8,12 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,7 +58,8 @@ public final class OpenMeteoApiSource implements ApiSource {
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options) {
+    public List<UnifiedRecord> fetch(FetchOptions options)
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("latitude", Double.toString(latitude));
         params.put("longitude", Double.toString(longitude));
@@ -73,7 +74,7 @@ public final class OpenMeteoApiSource implements ApiSource {
         return map(forecast, uri, options.limit());
     }
 
-    private List<UnifiedRecord> map(ForecastDto forecast, URI uri, int limit) {
+    private List<UnifiedRecord> map(ForecastDto forecast, URI uri, int limit) throws SourceParseException {
         if (forecast.current() == null || forecast.current().time() == null) {
             throw new SourceParseException(NAME + ": response has no 'current' block");
         }
@@ -82,7 +83,7 @@ public final class OpenMeteoApiSource implements ApiSource {
         }
 
         Instant fetchedAt = clock.instant();
-        ZoneOffset offset = parseOffset(forecast.utcOffsetSeconds());
+        ZoneOffset offset = ZoneOffset.ofTotalSeconds(forecast.utcOffsetSeconds());
         String location = String.format(Locale.ROOT, "(%.4f, %.4f)", forecast.latitude(), forecast.longitude());
         List<String> baseTags = new ArrayList<>();
         if (forecast.timezone() != null && !forecast.timezone().isBlank()) {
@@ -136,23 +137,11 @@ public final class OpenMeteoApiSource implements ApiSource {
         return List.copyOf(records);
     }
 
-    private static ZoneOffset parseOffset(int utcOffsetSeconds) {
-        try {
-            return ZoneOffset.ofTotalSeconds(utcOffsetSeconds);
-        } catch (DateTimeException e) {
-            throw new SourceParseException(NAME + ": invalid utc_offset_seconds " + utcOffsetSeconds, e);
-        }
-    }
-
-    private static Instant parseTime(String localTime, ZoneOffset offset) {
+    private static Instant parseTime(String localTime, ZoneOffset offset) throws SourceParseException {
         if (localTime == null || localTime.isBlank()) {
             throw new SourceParseException(NAME + ": missing time value");
         }
-        try {
-            return LocalDateTime.parse(localTime).toInstant(offset);
-        } catch (DateTimeParseException e) {
-            throw new SourceParseException(NAME + ": invalid time value '" + localTime + "'", e);
-        }
+        return LocalDateTime.parse(localTime).toInstant(offset);
     }
 
     private static String orNa(Object value) {

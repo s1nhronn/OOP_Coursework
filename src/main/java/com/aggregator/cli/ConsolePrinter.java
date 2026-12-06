@@ -49,7 +49,7 @@ public final class ConsolePrinter {
                 .collect(Collectors.groupingBy(UnifiedRecord::source, Collectors.counting()));
 
         int total = result.succeededSources().size() + result.errors().size();
-        out.printf("Polled %d source(s) in parallel in %d ms%n", total, result.totalDurationMs());
+        out.printf("Polled %d source(s) in %d ms%n", total, result.totalDurationMs());
         for (String source : result.succeededSources()) {
             out.printf("  [OK]     %-16s %d record(s)%n", source, countsBySource.getOrDefault(source, 0L));
         }

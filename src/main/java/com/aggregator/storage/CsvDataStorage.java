@@ -53,7 +53,7 @@ public final class CsvDataStorage implements DataStorage {
     }
 
     @Override
-    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) {
+    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) throws IOException, StorageException {
         boolean appendToExisting = mode == WriteMode.APPEND && StorageFiles.hasContent(path);
         boolean addLeadingNewline = false;
         if (appendToExisting) {
@@ -78,13 +78,11 @@ public final class CsvDataStorage implements DataStorage {
                 writer.write('\n');
             }
             mapper.writer(schema).writeValue(writer, rows);
-        } catch (IOException e) {
-            throw new StorageException("Cannot write CSV file " + path + ": " + e.getMessage(), e);
         }
     }
 
     @Override
-    public List<UnifiedRecord> readAll(Path path) {
+    public List<UnifiedRecord> readAll(Path path) throws IOException, StorageException {
         StorageFiles.requireReadableFile(path);
         if (!StorageFiles.hasContent(path)) {
             return List.of();
@@ -94,27 +92,26 @@ public final class CsvDataStorage implements DataStorage {
                 .with(SCHEMA.withHeader())
                 .with(CsvParser.Feature.EMPTY_STRING_AS_NULL)
                 .readValues(path.toFile())) {
-            return iterator.readAll().stream()
-                    .map(CsvRow::toRecord)
-                    .toList();
-        } catch (IOException | RuntimeException e) {
-            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
+            List<CsvRow> rows = iterator.readAll();
+            List<UnifiedRecord> records = new ArrayList<>(rows.size());
+            for (CsvRow row : rows) {
+                records.add(row.toRecord(path));
+            }
+            return List.copyOf(records);
         }
     }
 
-    private static void verifyHeader(Path path) {
+    private static void verifyHeader(Path path) throws IOException, StorageException {
         try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             String header = reader.readLine();
             if (header == null || !header.strip().equals(EXPECTED_HEADER)) {
                 throw new StorageException("Unexpected CSV header in " + path
                         + ". Expected: " + EXPECTED_HEADER + ", but was: " + header);
             }
-        } catch (IOException e) {
-            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
         }
     }
 
-    private static boolean endsWithNewline(Path path) {
+    private static boolean endsWithNewline(Path path) throws IOException {
         try (SeekableByteChannel channel = Files.newByteChannel(path, StandardOpenOption.READ)) {
             long size = channel.size();
             if (size == 0) {
@@ -125,8 +122,6 @@ public final class CsvDataStorage implements DataStorage {
             channel.read(buffer);
             byte last = buffer.get(0);
             return last == '\n' || last == '\r';
-        } catch (IOException e) {
-            throw new StorageException("Cannot read CSV file " + path + ": " + e.getMessage(), e);
         }
     }
 
@@ -206,7 +201,11 @@ public final class CsvDataStorage implements DataStorage {
                     encodeTags(record.tags()));
         }
 
-        UnifiedRecord toRecord() {
+        UnifiedRecord toRecord(Path path) throws StorageException {
+            if (source == null || externalId == null) {
+                throw new StorageException(
+                        "Cannot read CSV file " + path + ": missing required column 'source' or 'externalId'");
+            }
             return new UnifiedRecord(
                     source,
                     externalId,

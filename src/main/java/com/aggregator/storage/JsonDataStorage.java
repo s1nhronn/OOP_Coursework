@@ -29,33 +29,24 @@ public final class JsonDataStorage implements DataStorage {
     }
 
     @Override
-    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) {
+    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) throws IOException {
         List<UnifiedRecord> toWrite = new ArrayList<>();
         if (mode == WriteMode.APPEND && StorageFiles.hasContent(path)) {
-
             toWrite.addAll(readAll(path));
         }
         toWrite.addAll(records);
 
         StorageFiles.ensureParentDirectories(path);
-        try {
-            mapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), toWrite);
-        } catch (IOException e) {
-            throw new StorageException("Cannot write JSON file " + path + ": " + e.getMessage(), e);
-        }
+        mapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), toWrite);
     }
 
     @Override
-    public List<UnifiedRecord> readAll(Path path) {
+    public List<UnifiedRecord> readAll(Path path) throws IOException {
         StorageFiles.requireReadableFile(path);
         if (!StorageFiles.hasContent(path)) {
             return List.of();
         }
-        try {
-            List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
-            return records == null ? List.of() : List.copyOf(records);
-        } catch (IOException e) {
-            throw new StorageException("Cannot read JSON file " + path + ": " + e.getMessage(), e);
-        }
+        List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
+        return records == null ? List.of() : List.copyOf(records);
     }
 }

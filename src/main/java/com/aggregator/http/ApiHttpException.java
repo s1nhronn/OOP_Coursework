@@ -2,7 +2,7 @@ package com.aggregator.http;
 
 import java.net.URI;
 
-public class ApiHttpException extends RuntimeException {
+public class ApiHttpException extends Exception {
 
     private final int statusCode;
     private final URI uri;
@@ -11,12 +11,6 @@ public class ApiHttpException extends RuntimeException {
         super(message);
         this.uri = uri;
         this.statusCode = statusCode;
-    }
-
-    public ApiHttpException(URI uri, String message, Throwable cause) {
-        super(message, cause);
-        this.uri = uri;
-        this.statusCode = -1;
     }
 
     public int statusCode() {

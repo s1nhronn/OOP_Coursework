@@ -3,9 +3,11 @@ package com.aggregator.cli;
 import com.aggregator.aggregator.DataPipelineService;
 import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
+import com.aggregator.storage.StorageException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -37,7 +39,7 @@ public final class ReadCommand implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() {
+    public Integer call() throws IOException, StorageException {
         Path inputPath = input != null ? input : CliDefaults.defaultDataFile(format);
         Optional<String> sourceFilter = Optional.ofNullable(source).filter(s -> !s.isBlank());
 

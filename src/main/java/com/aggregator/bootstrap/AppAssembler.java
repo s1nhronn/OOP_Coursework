@@ -30,10 +30,8 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.Executors;
 
 public final class AppAssembler {
-
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final String USER_AGENT = "api-aggregator/1.0.0";
@@ -47,9 +45,6 @@ public final class AppAssembler {
 
     private static final String HACKER_NEWS_URL = "https://hn.algolia.com/api/v1/search";
     private static final String DEFAULT_HN_QUERY = "java";
-
-    private AppAssembler() {
-    }
 
     public static CliApplication assemble() {
         return assemble(System.out, System.err);
@@ -84,10 +79,7 @@ public final class AppAssembler {
                         HACKER_NEWS_URL, DEFAULT_HN_QUERY));
         SourceRegistry sourceRegistry = new SourceRegistry(sources);
 
-        AggregatorService aggregatorService = new AggregatorService(
-                sourceRegistry,
-                Executors::newVirtualThreadPerTaskExecutor,
-                clock);
+        AggregatorService aggregatorService = new AggregatorService(sourceRegistry, clock);
 
         List<DataStorage> storages = List.of(
                 new JsonDataStorage(jsonMapper),
@@ -102,6 +94,6 @@ public final class AppAssembler {
         ReadCommand readCommand = new ReadCommand(pipelineService, printer);
         SourcesCommand sourcesCommand = new SourcesCommand(pipelineService, printer);
 
-        return new CliApplication(fetchCommand, readCommand, sourcesCommand, printer);
+        return new CliApplication(fetchCommand, readCommand, sourcesCommand, printer, httpClient::close);
     }
 }

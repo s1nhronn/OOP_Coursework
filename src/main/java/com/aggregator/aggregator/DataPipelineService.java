@@ -8,8 +8,10 @@ import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
 import com.aggregator.storage.DataStorage;
+import com.aggregator.storage.StorageException;
 import com.aggregator.storage.StorageRegistry;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
@@ -31,7 +33,7 @@ public final class DataPipelineService {
 
     public FetchAndSaveReport fetchAndSave(Collection<String> sourceNames, boolean fetchAll,
             Optional<StorageFormat> format, WriteMode mode,
-            Path outputPath, FetchOptions options) {
+            Path outputPath, FetchOptions options) throws IOException, StorageException, InterruptedException {
         StorageFormat resolvedFormat = storageRegistry.resolveFormat(format, outputPath);
         DataStorage storage = storageRegistry.get(resolvedFormat);
 
@@ -45,12 +47,13 @@ public final class DataPipelineService {
     }
 
     public List<UnifiedRecord> readRecords(Path inputPath, Optional<StorageFormat> format,
-            Optional<String> sourceFilter) {
+            Optional<String> sourceFilter) throws IOException, StorageException {
         StorageFormat resolvedFormat = storageRegistry.resolveFormat(format, inputPath);
         DataStorage storage = storageRegistry.get(resolvedFormat);
-        return sourceFilter
-                .map(source -> storage.readBySource(inputPath, source.strip()))
-                .orElseGet(() -> storage.readAll(inputPath));
+        if (sourceFilter.isPresent()) {
+            return storage.readBySource(inputPath, sourceFilter.get().strip());
+        }
+        return storage.readAll(inputPath);
     }
 
     public List<SourceInfo> listSources() {

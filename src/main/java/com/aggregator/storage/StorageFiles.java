@@ -2,39 +2,28 @@ package com.aggregator.storage;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 
 final class StorageFiles {
 
-    private StorageFiles() {
-    }
-
-    static void ensureParentDirectories(Path path) {
+    static void ensureParentDirectories(Path path) throws IOException {
         Path parent = path.toAbsolutePath().getParent();
-        if (parent == null) {
-            return;
-        }
-        try {
+        if (parent != null) {
             Files.createDirectories(parent);
-        } catch (IOException e) {
-            throw new StorageException("Cannot create directory " + parent + ": " + e.getMessage(), e);
         }
     }
 
-    static boolean hasContent(Path path) {
-        try {
-            return Files.isRegularFile(path) && Files.size(path) > 0;
-        } catch (IOException e) {
-            throw new StorageException("Cannot access file " + path + ": " + e.getMessage(), e);
-        }
+    static boolean hasContent(Path path) throws IOException {
+        return Files.isRegularFile(path) && Files.size(path) > 0;
     }
 
-    static void requireReadableFile(Path path) {
+    static void requireReadableFile(Path path) throws IOException {
         if (!Files.exists(path)) {
-            throw new StorageException("File not found: " + path);
+            throw new NoSuchFileException(path.toString(), null, "File not found");
         }
         if (!Files.isRegularFile(path)) {
-            throw new StorageException("Not a regular file: " + path);
+            throw new IOException("Not a regular file: " + path);
         }
     }
 }

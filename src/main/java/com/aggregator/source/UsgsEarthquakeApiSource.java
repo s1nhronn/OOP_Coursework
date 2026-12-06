@@ -1,11 +1,13 @@
 package com.aggregator.source;
 
+import com.aggregator.http.ApiHttpException;
 import com.aggregator.http.HttpClientGateway;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
@@ -46,7 +48,8 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options) {
+    public List<UnifiedRecord> fetch(FetchOptions options)
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("format", "geojson");
         params.put("minmagnitude", Double.toString(minMagnitude));
@@ -61,13 +64,16 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
         }
 
         Instant fetchedAt = clock.instant();
-        return collection.features().stream()
-                .limit(options.limit())
-                .map(feature -> toRecord(feature, fetchedAt))
-                .toList();
+        List<FeatureDto> features = collection.features();
+        int count = Math.min(options.limit(), features.size());
+        List<UnifiedRecord> records = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            records.add(toRecord(features.get(i), fetchedAt));
+        }
+        return List.copyOf(records);
     }
 
-    private static UnifiedRecord toRecord(FeatureDto feature, Instant fetchedAt) {
+    private static UnifiedRecord toRecord(FeatureDto feature, Instant fetchedAt) throws SourceParseException {
         if (feature == null || feature.id() == null || feature.properties() == null) {
             throw new SourceParseException(NAME + ": feature without 'id' or 'properties'");
         }

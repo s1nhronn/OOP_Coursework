@@ -1,6 +1,6 @@
 # API Aggregator
 
-Консольное Java-приложение (Java 25, Maven), которое многопоточно опрашивает открытые REST API, приводит разнородные JSON-ответы к единой доменной модели `UnifiedRecord`, сохраняет данные в `JSON` или `CSV` (с перезаписью или дозаписью) и позволяет читать сохранённые файлы с фильтрацией по источнику.
+Консольное Java-приложение (Java 25, Maven), которое последовательно опрашивает открытые REST API, приводит разнородные JSON-ответы к единой доменной модели `UnifiedRecord`, сохраняет данные в `JSON` или `CSV` (с перезаписью или дозаписью) и позволяет читать сохранённые файлы с фильтрацией по источнику.
 
 ---
 
@@ -38,10 +38,10 @@
 Проект построен по принципам **Separation of Concerns**, **Pure Dependency Injection** (без DI-фреймворков и Lombok) и **Open/Closed Principle**:
 
 - `com.aggregator.model` — доменная модель (`UnifiedRecord`), опции, отчёты и `sealed`-результаты.
-- `com.aggregator.http` — `HttpClientGateway` и потокобезопасная реализация `JavaHttpClientGateway` поверх `java.net.http.HttpClient` с явными `connectTimeout` и `requestTimeout`.
+- `com.aggregator.http` — `HttpClientGateway` и реализация `JavaHttpClientGateway` поверх `java.net.http.HttpClient` с явными `connectTimeout` и `requestTimeout`.
 - `com.aggregator.source` — интерфейс `ApiSource` и независимые адаптеры (`OpenMeteoApiSource`, `UsgsEarthquakeApiSource`, `HackerNewsApiSource`).
 - `com.aggregator.storage` — `DataStorage`, `JsonDataStorage`, `CsvDataStorage`, `StorageRegistry`.
-- `com.aggregator.aggregator` — `SourceRegistry`, `AggregatorService` (параллельный опрос через `Executors.newVirtualThreadPerTaskExecutor()` и `invokeAll`), `DataPipelineService` (единичная запись в файл после завершения всех потоков).
+- `com.aggregator.aggregator` — `SourceRegistry`, `AggregatorService` (последовательный опрос выбранных источников), `DataPipelineService` (координация сбора и сохранения данных).
 - `com.aggregator.cli` — команды Picocli (`FetchCommand`, `ReadCommand`, `SourcesCommand`), `CliApplication` и `ConsolePrinter`. Ядро не зависит от `cli` и не использует консольный I/O.
 - `com.aggregator.bootstrap` — `Main` и единый Composition Root `AppAssembler`.
 
@@ -105,7 +105,7 @@ java -jar target/api-aggregator-1.0.0-jar-with-dependencies.jar sources
 Примеры:
 
 ```bash
-# Опросить все 3 API параллельно и сохранить в data/result.json (overwrite)
+# Опросить все 3 API и сохранить в data/result.json (overwrite)
 java -jar target/api-aggregator-1.0.0-jar-with-dependencies.jar fetch --all
 
 # Опросить выбранные API и сохранить в CSV с лимитом 3 записи на источник
@@ -163,8 +163,10 @@ java -jar target/api-aggregator-1.0.0-jar-with-dependencies.jar read \
   --format json
 ```
 
-### Коды возврата
+### Коды статуса `CliApplication.execute`
 
 - `0` — команда выполнена успешно (при частичном сбое API данные успешных источников всё равно сохраняются).
 - `1` — ошибка выполнения (все выбранные API завершились сбоем, ошибка чтения/записи файла).
 - `2` — некорректные аргументы командной строки (неверный флаг, `--limit` вне `1..100`, неизвестное имя источника).
+
+`Main` завершает работу естественным выходом из `main` с освобождением ресурсов через `try-with-resources`, без вызова `System.exit`.

@@ -1,8 +1,10 @@
 package com.aggregator.source;
 
+import com.aggregator.http.ApiHttpException;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 
+import java.io.IOException;
 import java.util.List;
 
 public interface ApiSource {
@@ -11,5 +13,6 @@ public interface ApiSource {
 
     String getDescription();
 
-    List<UnifiedRecord> fetch(FetchOptions options);
+    List<UnifiedRecord> fetch(FetchOptions options)
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException;
 }

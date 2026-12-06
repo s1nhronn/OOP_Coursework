@@ -1,85 +1,61 @@
 package com.aggregator.aggregator;
 
+import com.aggregator.http.ApiHttpException;
 import com.aggregator.model.AggregationResult;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.SourceError;
 import com.aggregator.model.SourceFetchResult;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.source.ApiSource;
+import com.aggregator.source.SourceParseException;
 
+import java.io.IOException;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
-import java.util.function.Supplier;
 
 public final class AggregatorService {
 
     private final SourceRegistry sourceRegistry;
-    private final Supplier<ExecutorService> executorFactory;
     private final Clock clock;
 
-    public AggregatorService(SourceRegistry sourceRegistry, Supplier<ExecutorService> executorFactory, Clock clock) {
+    public AggregatorService(SourceRegistry sourceRegistry, Clock clock) {
         this.sourceRegistry = Objects.requireNonNull(sourceRegistry, "sourceRegistry must not be null");
-        this.executorFactory = Objects.requireNonNull(executorFactory, "executorFactory must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    public AggregationResult aggregate(Collection<String> sourceNames, boolean fetchAll, FetchOptions options) {
+    public AggregationResult aggregate(Collection<String> sourceNames, boolean fetchAll, FetchOptions options)
+            throws InterruptedException {
         Objects.requireNonNull(options, "options must not be null");
         List<ApiSource> sources = sourceRegistry.resolve(sourceNames, fetchAll);
 
         long startNanos = System.nanoTime();
-        List<SourceFetchResult> results = fetchAllInParallel(sources, options);
+        List<SourceFetchResult> results = fetchAll(sources, options);
         long totalMs = elapsedMs(startNanos);
 
         return collect(results, totalMs);
     }
 
-    private List<SourceFetchResult> fetchAllInParallel(List<ApiSource> sources, FetchOptions options) {
-        List<Callable<SourceFetchResult>> tasks = sources.stream()
-                .<Callable<SourceFetchResult>>map(source -> () -> fetchSafely(source, options))
-                .toList();
-
-        try (ExecutorService executor = executorFactory.get()) {
-
-            List<Future<SourceFetchResult>> futures = executor.invokeAll(tasks);
-
-            List<SourceFetchResult> results = new ArrayList<>(futures.size());
-            for (int i = 0; i < futures.size(); i++) {
-                results.add(resultOf(futures.get(i), sources.get(i)));
-            }
-            return results;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Aggregation was interrupted", e);
+    private List<SourceFetchResult> fetchAll(List<ApiSource> sources, FetchOptions options)
+            throws InterruptedException {
+        List<SourceFetchResult> results = new ArrayList<>(sources.size());
+        for (ApiSource source : sources) {
+            results.add(fetchSafely(source, options));
         }
+        return results;
     }
 
-    private static SourceFetchResult fetchSafely(ApiSource source, FetchOptions options) {
+    private static SourceFetchResult fetchSafely(ApiSource source, FetchOptions options)
+            throws InterruptedException {
         long startNanos = System.nanoTime();
         try {
             List<UnifiedRecord> records = source.fetch(options);
             return new SourceFetchResult.Success(source.getName(), records, elapsedMs(startNanos));
-        } catch (RuntimeException e) {
+        } catch (ApiHttpException | SourceParseException | IOException | DateTimeException e) {
             return new SourceFetchResult.Failure(source.getName(), describe(e), elapsedMs(startNanos));
-        }
-    }
-
-    private static SourceFetchResult resultOf(Future<SourceFetchResult> future, ApiSource source) {
-        try {
-            return future.get();
-        } catch (ExecutionException e) {
-
-            return new SourceFetchResult.Failure(source.getName(), describe(e.getCause()), 0);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new SourceFetchResult.Failure(source.getName(), "interrupted", 0);
         }
     }
 
@@ -102,8 +78,18 @@ public final class AggregatorService {
     }
 
     private static String describe(Throwable error) {
-        String message = error.getMessage();
+        String message = findMessage(error);
         return error.getClass().getSimpleName() + (message != null ? ": " + message : "");
+    }
+
+    private static String findMessage(Throwable error) {
+        if (error.getMessage() != null && !error.getMessage().isBlank()) {
+            return error.getMessage();
+        }
+        if (error.getCause() != null) {
+            return findMessage(error.getCause());
+        }
+        return null;
     }
 
     private static long elapsedMs(long startNanos) {

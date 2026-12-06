@@ -1,5 +1,6 @@
 package com.aggregator.source;
 
+import com.aggregator.http.ApiHttpException;
 import com.aggregator.http.HttpClientGateway;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
@@ -7,10 +8,11 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +50,8 @@ public final class HackerNewsApiSource implements ApiSource {
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options) {
+    public List<UnifiedRecord> fetch(FetchOptions options)
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Map<String, String> params = new LinkedHashMap<>();
         params.put("query", query);
         params.put("tags", "story");
@@ -62,13 +65,16 @@ public final class HackerNewsApiSource implements ApiSource {
         }
 
         Instant fetchedAt = clock.instant();
-        return response.hits().stream()
-                .limit(options.limit())
-                .map(hit -> toRecord(hit, fetchedAt))
-                .toList();
+        List<HitDto> hits = response.hits();
+        int count = Math.min(options.limit(), hits.size());
+        List<UnifiedRecord> records = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            records.add(toRecord(hits.get(i), fetchedAt));
+        }
+        return List.copyOf(records);
     }
 
-    private static UnifiedRecord toRecord(HitDto hit, Instant fetchedAt) {
+    private static UnifiedRecord toRecord(HitDto hit, Instant fetchedAt) throws SourceParseException {
         if (hit == null || hit.objectID() == null) {
             throw new SourceParseException(NAME + ": hit without 'objectID'");
         }
@@ -96,11 +102,7 @@ public final class HackerNewsApiSource implements ApiSource {
         if (value == null || value.isBlank()) {
             return null;
         }
-        try {
-            return Instant.parse(value);
-        } catch (DateTimeParseException e) {
-            throw new SourceParseException(NAME + ": invalid created_at value '" + value + "'", e);
-        }
+        return Instant.parse(value);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

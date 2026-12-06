@@ -10,7 +10,7 @@
     <packaging>jar</packaging>
 
     <name>api-aggregator</name>
-    <description>Многопоточный агрегатор данных из открытых REST API</description>
+    <description>Агрегатор данных из открытых REST API</description>
 
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
