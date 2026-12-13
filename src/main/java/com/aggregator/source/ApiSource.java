@@ -16,6 +16,10 @@ public interface ApiSource {
 
     Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams);
 
+    default Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+        return normalizedParams;
+    }
+
     List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException;
 }

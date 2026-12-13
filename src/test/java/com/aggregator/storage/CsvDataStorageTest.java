@@ -9,6 +9,7 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.dataformat.csv.CsvMapper;
 import tools.jackson.dataformat.csv.CsvReadFeature;
 
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -166,6 +168,47 @@ class CsvDataStorageTest {
         assertThat(finalRecords).hasSize(writerCount * recordsPerWriter);
         assertThat(finalRecords.stream().map(UnifiedRecord::externalId).distinct().count())
                 .isEqualTo(writerCount * recordsPerWriter);
+    }
+
+    @Test
+    void interruptedAppendLeavesExistingCsvIntactAndCleansUpTempFiles() throws Exception {
+        Path file = tempDir.resolve("atomic-append.csv");
+        UnifiedRecord initial = sampleRecord("open-meteo", "initial-1");
+        storage.save(file, List.of(initial), WriteMode.OVERWRITE);
+
+        List<UnifiedRecord> largeBatch = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            largeBatch.add(sampleRecord("hacker-news", "batch-" + i));
+        }
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> storage.save(file, largeBatch, WriteMode.APPEND))
+                    .isInstanceOf(ClosedByInterruptException.class);
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(storage.readAll(file)).containsExactly(initial);
+        try (Stream<Path> files = Files.list(tempDir)) {
+            assertThat(files).containsExactly(file);
+        }
+    }
+
+    @Test
+    void unifiedRecordAndCsvReadRejectBlankSourceOrExternalId() throws Exception {
+        assertThatThrownBy(() -> sampleRecord("   ", "id-1"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("source");
+        assertThatThrownBy(() -> sampleRecord("open-meteo", "   "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("externalId");
+
+        Path blankIdFile = tempDir.resolve("blank-id.csv");
+        Files.writeString(blankIdFile, CsvDataStorage.EXPECTED_HEADER + "\nopen-meteo,\"   \",Title,,,,,,,,\n");
+        assertThatThrownBy(() -> storage.readAll(blankIdFile))
+                .isInstanceOf(StorageException.class)
+                .hasMessageContaining("missing required column");
     }
 
     private static UnifiedRecord sampleRecord(String source, String externalId) {

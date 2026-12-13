@@ -39,7 +39,7 @@ public class PollingScheduler {
     private final Duration shutdownAwaitTimeout;
 
     private final ReentrantLock lifecycleLock = new ReentrantLock();
-    private volatile Session activeSession;
+    private final AtomicReference<Session> activeSession = new AtomicReference<>();
 
     @Autowired
     public PollingScheduler(
@@ -82,12 +82,16 @@ public class PollingScheduler {
 
         lifecycleLock.lock();
         try {
-            if (activeSession != null) {
+            Session session = new Session(List.copyOf(tasks), maxConcurrency, interval, taskExecutor);
+            if (!activeSession.compareAndSet(null, session)) {
                 throw new PollingAlreadyRunningException("Polling is already running");
             }
-            Session session = new Session(List.copyOf(tasks), maxConcurrency, interval, taskExecutor);
-            activeSession = session;
-            session.start();
+            try {
+                session.start();
+            } catch (Throwable t) {
+                activeSession.compareAndSet(session, null);
+                throw t;
+            }
         } finally {
             lifecycleLock.unlock();
         }
@@ -96,15 +100,11 @@ public class PollingScheduler {
     public boolean stop() {
         lifecycleLock.lock();
         try {
-            Session session = activeSession;
+            Session session = activeSession.get();
             if (session == null) {
                 return false;
             }
-            try {
-                session.stopAndAwait(shutdownAwaitTimeout);
-            } finally {
-                activeSession = null;
-            }
+            session.stopAndAwait(shutdownAwaitTimeout);
             return true;
         } finally {
             lifecycleLock.unlock();
@@ -112,8 +112,12 @@ public class PollingScheduler {
     }
 
     public boolean isRunning() {
-        Session session = activeSession;
-        return session != null && session.isActive();
+        return activeSession.get() != null;
+    }
+
+    boolean isStopping() {
+        Session session = activeSession.get();
+        return session != null && !session.isActive();
     }
 
     @PreDestroy
@@ -176,6 +180,7 @@ public class PollingScheduler {
                     log.error("Worker executor rejected polling task {} ({})",
                             task.sourceName(), task.formattedParams(), e);
                     if (!active && inFlight == 0) {
+                        activeSession.compareAndSet(this, null);
                         drained.signalAll();
                     }
                 }
@@ -205,6 +210,7 @@ public class PollingScheduler {
                     scheduleCooldownLocked(task);
                     dispatchAvailableLocked();
                 } else if (inFlight == 0) {
+                    activeSession.compareAndSet(this, null);
                     drained.signalAll();
                 }
             } finally {
@@ -271,6 +277,10 @@ public class PollingScheduler {
                     if (inFlight > 0) {
                         log.warn("Polling stop finished with {} task(s) still unwinding after interruption", inFlight);
                     }
+                }
+
+                if (inFlight == 0) {
+                    activeSession.compareAndSet(this, null);
                 }
             } finally {
                 lock.unlock();

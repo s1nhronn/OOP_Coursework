@@ -105,6 +105,27 @@ class UsgsEarthquakeApiSourceTest {
         assertThatThrownBy(() -> source.validateAndNormalizeParams(
                 Map.of("minmagnitude", "4.0", "unknown", "1")))
                 .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("minmagnitude", "4.0d")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("minmagnitude", "4.0f")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("minmagnitude", "0x1.0p2")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("minmagnitude", "Infinity")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+    }
+
+    @Test
+    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() {
+        UsgsEarthquakeApiSource source = new UsgsEarthquakeApiSource(
+                mock(HttpClientGateway.class), mapper, clock, BASE_URL);
+
+        Map<String, String> compact = source.canonicalTaskParams(
+                Map.of("minmagnitude", "4.0"), new FetchOptions(5));
+        Map<String, String> explicit = source.canonicalTaskParams(
+                Map.of("minmagnitude", "+4.00", "orderby", "time", "limit", "5"), new FetchOptions(5));
+
+        assertThat(compact).isEqualTo(explicit);
     }
 
     @Test
@@ -119,6 +140,12 @@ class UsgsEarthquakeApiSourceTest {
                 .hasMessageContaining("features");
 
         when(http.get(any(URI.class))).thenReturn(new HttpResponseData(200, "{\"features\":[{\"properties\":{}}]}"));
+        assertThatThrownBy(() -> source.fetch(params, FetchOptions.defaults()))
+                .isInstanceOf(SourceParseException.class)
+                .hasMessageContaining("id");
+
+        when(http.get(any(URI.class)))
+                .thenReturn(new HttpResponseData(200, "{\"features\":[{\"id\":\"   \",\"properties\":{}}]}"));
         assertThatThrownBy(() -> source.fetch(params, FetchOptions.defaults()))
                 .isInstanceOf(SourceParseException.class)
                 .hasMessageContaining("id");

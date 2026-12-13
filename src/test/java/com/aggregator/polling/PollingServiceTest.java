@@ -15,10 +15,12 @@ import com.aggregator.storage.DataStorageService;
 import com.aggregator.storage.StorageTarget;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -240,5 +242,85 @@ class PollingServiceTest {
         assertThatThrownBy(() -> service.readData("nonexistent"))
                 .isInstanceOf(InvalidPollingRequestException.class)
                 .hasMessageContaining("Unknown source");
+    }
+
+    @Test
+    void startRejectsDirectoryRootAndNonRegularOutputPathsWithBadRequest(@TempDir Path tempDir) throws Exception {
+        Path regularFile = tempDir.resolve("regular.txt");
+        Files.writeString(regularFile, "content");
+
+        assertThatThrownBy(() -> service.start(new PollingStartParams(null, 2, 5, "json", "overwrite", "/", null)))
+                .isInstanceOf(InvalidPollingRequestException.class);
+        assertThatThrownBy(() -> service.start(
+                new PollingStartParams(null, 2, 5, "json", "overwrite", tempDir.toString(), null)))
+                .isInstanceOf(InvalidPollingRequestException.class)
+                .hasMessageContaining("directory");
+        assertThatThrownBy(() -> service.start(
+                new PollingStartParams(null, 2, 5, "json", "append", tempDir.toString(), null)))
+                .isInstanceOf(InvalidPollingRequestException.class)
+                .hasMessageContaining("directory");
+        assertThatThrownBy(() -> service.start(
+                new PollingStartParams(null, 2, 5, "json", "overwrite", tempDir + "/nested/", null)))
+                .isInstanceOf(InvalidPollingRequestException.class)
+                .hasMessageContaining("directory");
+        assertThatThrownBy(() -> service.start(
+                new PollingStartParams(null, 2, 5, "json", "overwrite", regularFile.resolve("out.json").toString(), null)))
+                .isInstanceOf(InvalidPollingRequestException.class)
+                .hasMessageContaining("parent path is not a directory");
+
+        verify(dataStorageService, never()).prepareForSession(any(), any());
+        assertThat(service.getStatus().running()).isFalse();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void startDeduplicatesEquivalentTasksUsingCanonicalParamsWhileKeepingCompactLogParams() throws Exception {
+        Map<String, List<Map<String, String>>> requestedSources = new LinkedHashMap<>();
+        requestedSources.put("open-meteo", List.of(
+                Map.of("latitude", "55.75", "longitude", "37.61"),
+                Map.of("latitude", "+55.750", "longitude", "37.610", "forecast_days", "1", "timezone", "UTC")));
+        requestedSources.put("usgs-earthquake", List.of(
+                Map.of("minmagnitude", "4.0"),
+                Map.of("minmagnitude", "4.00", "orderby", "time", "limit", "5")));
+        requestedSources.put("hacker-news", List.of(
+                Map.of("query", "java"),
+                Map.of("query", "java", "tags", "story", "hitsPerPage", "5")));
+
+        PollingStatusSnapshot snapshot = service.start(
+                new PollingStartParams(requestedSources, 2, 5, "json", "overwrite", null, 5));
+
+        assertThat(snapshot.activeTasksCount()).isEqualTo(3);
+        assertThat(snapshot.activeSources().get("open-meteo"))
+                .containsExactly(Map.of("latitude", "55.75", "longitude", "37.61"));
+        assertThat(snapshot.activeSources().get("usgs-earthquake"))
+                .containsExactly(Map.of("minmagnitude", "4.0"));
+        assertThat(snapshot.activeSources().get("hacker-news"))
+                .containsExactly(Map.of("query", "java"));
+
+        ArgumentCaptor<List<PollTask>> tasksCaptor = ArgumentCaptor.forClass(List.class);
+        verify(scheduler).start(tasksCaptor.capture(), eq(2), eq(Duration.ofSeconds(5)), any());
+        assertThat(tasksCaptor.getValue()).hasSize(3);
+        assertThat(tasksCaptor.getValue().getFirst().formattedParams()).isEqualTo("latitude=55.75,longitude=37.61");
+    }
+
+    @Test
+    void preDestroyShutdownAndDrainingStatusStayConsistentWithSchedulerState() throws Exception {
+        service.start(PollingStartParams.defaults());
+        when(scheduler.isRunning()).thenReturn(true);
+        assertThat(service.getStatus().running()).isTrue();
+
+        // If stop() finishes while scheduler is still draining after timeout, status remains running=true
+        PollingStatusSnapshot stillDraining = service.stop();
+        assertThat(stillDraining.running()).isTrue();
+        assertThat(service.getStatus().running()).isTrue();
+
+        // Once unwinding finishes, status automatically reflects stopped
+        when(scheduler.isRunning()).thenReturn(false);
+        assertThat(service.getStatus().running()).isFalse();
+
+        // @PreDestroy shutdown() stops scheduler and updates snapshot
+        service.start(PollingStartParams.defaults());
+        service.shutdown();
+        assertThat(service.getStatus().running()).isFalse();
     }
 }

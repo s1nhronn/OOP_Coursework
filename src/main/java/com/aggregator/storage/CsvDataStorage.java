@@ -12,6 +12,7 @@ import tools.jackson.dataformat.csv.CsvSchema;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.ByteBuffer;
@@ -87,14 +88,8 @@ public final class CsvDataStorage implements DataStorage {
             String serializedRows = serializeRowsWithoutHeader(path, rows);
             boolean addLeadingNewline = !endsWithNewline(path);
 
-            StorageFiles.ensureParentDirectories(path);
-            try (Writer writer = Files.newBufferedWriter(
-                    path, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
-                if (addLeadingNewline) {
-                    writer.write('\n');
-                }
-                writer.write(serializedRows);
-            }
+            StorageFiles.writeAtomically(
+                    path, tempFile -> appendAtomically(path, tempFile, addLeadingNewline, serializedRows));
         } finally {
             writeLock.unlock();
         }
@@ -152,6 +147,21 @@ public final class CsvDataStorage implements DataStorage {
         } catch (JacksonException e) {
             throw new StorageException("Failed to serialize CSV rows for " + targetPath + ": " + e.getOriginalMessage(),
                     e);
+        }
+    }
+
+    private static void appendAtomically(
+            Path existingFile,
+            Path tempFile,
+            boolean addLeadingNewline,
+            String serializedRows) throws IOException {
+        try (OutputStream out = Files.newOutputStream(
+                tempFile, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            Files.copy(existingFile, out);
+            if (addLeadingNewline) {
+                out.write('\n');
+            }
+            out.write(serializedRows.getBytes(StandardCharsets.UTF_8));
         }
     }
 
@@ -256,7 +266,7 @@ public final class CsvDataStorage implements DataStorage {
         }
 
         UnifiedRecord toRecord(Path path) throws StorageException {
-            if (source == null || externalId == null) {
+            if (source == null || source.isBlank() || externalId == null || externalId.isBlank()) {
                 throw new StorageException(
                         "Cannot read CSV file " + path + ": missing required column 'source' or 'externalId'");
             }

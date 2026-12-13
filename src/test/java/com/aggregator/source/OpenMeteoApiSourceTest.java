@@ -137,6 +137,29 @@ class OpenMeteoApiSourceTest {
         assertThatThrownBy(() -> source.validateAndNormalizeParams(
                 Map.of("latitude", "55.0", "longitude", "37.0", "unknown", "x")))
                 .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("latitude", "55.75d", "longitude", "37.0")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("latitude", "55.75f", "longitude", "37.0")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("latitude", "0x1.0p4", "longitude", "37.0")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("latitude", "Infinity", "longitude", "37.0")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+        assertThatThrownBy(() -> source.validateAndNormalizeParams(Map.of("latitude", "1e1", "longitude", "37.0")))
+                .isInstanceOf(InvalidSourceParametersException.class);
+    }
+
+    @Test
+    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() {
+        OpenMeteoApiSource source = new OpenMeteoApiSource(mock(HttpClientGateway.class), mapper, clock, BASE_URL);
+
+        Map<String, String> compact = source.canonicalTaskParams(
+                Map.of("latitude", "55.75", "longitude", "-0.0"), FetchOptions.defaults());
+        Map<String, String> explicit = source.canonicalTaskParams(
+                Map.of("latitude", "+55.750", "longitude", "0.00", "forecast_days", "1", "timezone", "UTC"),
+                FetchOptions.defaults());
+
+        assertThat(compact).isEqualTo(explicit);
     }
 
     @Test

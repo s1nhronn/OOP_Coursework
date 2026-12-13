@@ -97,6 +97,20 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
     }
 
     @Override
+    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(normalizedParams);
+        Map<String, String> canonical = new LinkedHashMap<>();
+        canonical.put("minmagnitude", SourceSupport.canonicalDecimal(normalized.get("minmagnitude")));
+        if (normalized.containsKey("maxmagnitude")) {
+            canonical.put("maxmagnitude", SourceSupport.canonicalDecimal(normalized.get("maxmagnitude")));
+        }
+        canonical.put("orderby", normalized.getOrDefault("orderby", DEFAULT_ORDER_BY));
+        canonical.put("limit", normalized.getOrDefault("limit", Integer.toString(options.limit())));
+        return Collections.unmodifiableMap(canonical);
+    }
+
+    @Override
     public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Objects.requireNonNull(options, "options must not be null");
@@ -133,7 +147,7 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
     }
 
     private static UnifiedRecord toRecord(FeatureDto feature, Instant fetchedAt) throws SourceParseException {
-        if (feature == null || feature.id() == null || feature.properties() == null) {
+        if (feature == null || feature.id() == null || feature.id().isBlank() || feature.properties() == null) {
             throw new SourceParseException(NAME + ": feature without 'id' or 'properties'");
         }
         PropertiesDto props = feature.properties();

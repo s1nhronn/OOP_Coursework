@@ -92,6 +92,17 @@ public final class HackerNewsApiSource implements ApiSource {
     }
 
     @Override
+    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(normalizedParams);
+        Map<String, String> canonical = new LinkedHashMap<>();
+        canonical.put("query", normalized.get("query"));
+        canonical.put("tags", normalized.getOrDefault("tags", DEFAULT_TAGS));
+        canonical.put("hitsPerPage", normalized.getOrDefault("hitsPerPage", Integer.toString(options.limit())));
+        return Collections.unmodifiableMap(canonical);
+    }
+
+    @Override
     public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Objects.requireNonNull(options, "options must not be null");
@@ -124,7 +135,7 @@ public final class HackerNewsApiSource implements ApiSource {
     }
 
     private static UnifiedRecord toRecord(HitDto hit, Instant fetchedAt) throws SourceParseException {
-        if (hit == null || hit.objectID() == null) {
+        if (hit == null || hit.objectID() == null || hit.objectID().isBlank()) {
             throw new SourceParseException(NAME + ": hit without 'objectID'");
         }
         String url = hit.url() != null && !hit.url().isBlank() ? hit.url() : ITEM_URL_PREFIX + hit.objectID();

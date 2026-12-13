@@ -3,15 +3,19 @@ package com.aggregator.source;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 final class SourceSupport {
+
+    private static final Pattern DECIMAL_PATTERN = Pattern.compile("^[+-]?(\\d+(\\.\\d+)?|\\.\\d+)$");
 
     private SourceSupport() {
     }
@@ -82,6 +86,11 @@ final class SourceSupport {
     }
 
     static double parseFiniteDouble(String sourceName, String key, String raw, double min, double max) {
+        if (!DECIMAL_PATTERN.matcher(raw).matches()) {
+            throw new InvalidSourceParametersException(
+                    "Invalid parameters for source '" + sourceName + "': '" + key
+                            + "' must be a valid decimal number, but was '" + raw + "'");
+        }
         double parsed;
         try {
             parsed = Double.parseDouble(raw);
@@ -97,6 +106,14 @@ final class SourceSupport {
                             + "' must be between " + min + " and " + max + ", but was '" + raw + "'");
         }
         return parsed;
+    }
+
+    static String canonicalDecimal(String raw) {
+        BigDecimal normalized = new BigDecimal(raw).stripTrailingZeros();
+        if (normalized.compareTo(BigDecimal.ZERO) == 0) {
+            return "0";
+        }
+        return normalized.toPlainString();
     }
 
     static int parseIntInRange(String sourceName, String key, String raw, int min, int max) {

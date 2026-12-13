@@ -101,6 +101,18 @@ public final class OpenMeteoApiSource implements ApiSource {
     }
 
     @Override
+    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(normalizedParams);
+        Map<String, String> canonical = new LinkedHashMap<>();
+        canonical.put("latitude", SourceSupport.canonicalDecimal(normalized.get("latitude")));
+        canonical.put("longitude", SourceSupport.canonicalDecimal(normalized.get("longitude")));
+        canonical.put("forecast_days", normalized.getOrDefault("forecast_days", DEFAULT_FORECAST_DAYS));
+        canonical.put("timezone", normalized.getOrDefault("timezone", DEFAULT_TIMEZONE));
+        return Collections.unmodifiableMap(canonical);
+    }
+
+    @Override
     public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
         Objects.requireNonNull(options, "options must not be null");

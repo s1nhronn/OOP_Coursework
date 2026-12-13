@@ -189,11 +189,14 @@ class PollingSchedulerTest {
             Future<Boolean> stopFuture = stopper.submit(scheduler::stop);
 
             // Wait until stop() has flipped active=false while the worker is still blocked in-flight
-            await().atMost(Duration.ofSeconds(5)).until(() -> !scheduler.isRunning());
+            await().atMost(Duration.ofSeconds(5)).until(scheduler::isStopping);
+            // isRunning() must remain true while in-flight tasks are still draining
+            assertThat(scheduler.isRunning()).isTrue();
 
             // Release the in-flight task so it executes its finally block concurrently with stop()
             allowFinish.countDown();
             assertThat(stopFuture.get(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(scheduler.isRunning()).isFalse();
         }
 
         // Verify finally did NOT reschedule the task after stop()
@@ -234,6 +237,50 @@ class PollingSchedulerTest {
 
         assertThat(shortTimeoutScheduler.stop()).isTrue();
         assertThat(interrupted.get()).isTrue();
+        assertThat(shortTimeoutScheduler.isRunning()).isFalse();
+    }
+
+    @Test
+    void stopTimeoutKeepsSessionRunningUntilUninterruptibleTaskFinishes() throws Exception {
+        PollingScheduler shortTimeoutScheduler = new PollingScheduler(
+                workerExecutor, timerExecutor, Duration.ofMillis(50));
+
+        CountDownLatch taskEntered = new CountDownLatch(1);
+        CountDownLatch releaseUnwinding = new CountDownLatch(1);
+        AtomicBoolean sawInterrupt = new AtomicBoolean(false);
+
+        shortTimeoutScheduler.start(List.of(task("open-meteo", "uninterruptible")), 1, Duration.ofSeconds(5), t -> {
+            taskEntered.countDown();
+            while (true) {
+                try {
+                    if (releaseUnwinding.await(5, TimeUnit.SECONDS)) {
+                        break;
+                    }
+                } catch (InterruptedException e) {
+                    sawInterrupt.set(true);
+                }
+            }
+        });
+
+        assertThat(taskEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(shortTimeoutScheduler.stop()).isTrue();
+        assertThat(sawInterrupt.get()).isTrue();
+        // Task is still unwinding after grace timeout -> session must stay busy and reject new start()
+        assertThat(shortTimeoutScheduler.isRunning()).isTrue();
+        assertThatThrownBy(() -> shortTimeoutScheduler.start(
+                List.of(task("open-meteo", "second")), 1, Duration.ofSeconds(5), t -> {}))
+                .isInstanceOf(PollingAlreadyRunningException.class);
+
+        releaseUnwinding.countDown();
+        await().atMost(Duration.ofSeconds(5)).until(() -> !shortTimeoutScheduler.isRunning());
+
+        // Once the last unwinding task exits onTaskCompleted(), starting a new session succeeds cleanly
+        CountDownLatch nextStarted = new CountDownLatch(1);
+        shortTimeoutScheduler.start(
+                List.of(task("open-meteo", "fresh")), 1, Duration.ofSeconds(5), t -> nextStarted.countDown());
+        assertThat(nextStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(shortTimeoutScheduler.stop()).isTrue();
         assertThat(shortTimeoutScheduler.isRunning()).isFalse();
     }
 

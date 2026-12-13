@@ -19,6 +19,12 @@ public record UnifiedRecord(
     public UnifiedRecord {
         Objects.requireNonNull(source, "source must not be null");
         Objects.requireNonNull(externalId, "externalId must not be null");
+        if (source.isBlank()) {
+            throw new IllegalArgumentException("source must not be blank");
+        }
+        if (externalId.isBlank()) {
+            throw new IllegalArgumentException("externalId must not be blank");
+        }
 
         tags = tags == null
                 ? List.of()

@@ -166,6 +166,28 @@ class PollingIntegrationTest {
                 .andExpect(jsonPath("$.running").value(false));
     }
 
+    @Test
+    void invalidOutputPathDirectoryAndWrongContentTypeReturn4xxInsteadOf500() throws Exception {
+        String directoryBody = """
+                {
+                  "mode": "append",
+                  "outputPath": "%s"
+                }
+                """.formatted(tempDir.toString().replace("\\", "\\\\"));
+
+        mockMvc.perform(post("/polling/start")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(directoryBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/polling/start")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("{\"n\":2}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.status").value(415));
+    }
+
     private void stubExternalApisWithSampleFixtures() throws Exception {
         String openMeteoJson = Files.readString(Path.of("docs/samples/open-meteo.json"));
         String usgsJson = Files.readString(Path.of("docs/samples/usgs-earthquake.json"));

@@ -9,6 +9,8 @@ import com.aggregator.storage.StorageException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -21,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(DataController.class)
+@ActiveProfiles("test")
 class DataControllerTest {
 
     @Autowired
@@ -84,6 +87,18 @@ class DataControllerTest {
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.error").value("Internal Server Error"))
                 .andExpect(jsonPath("$.message").value("Storage error: Corrupted JSON file"))
+                .andExpect(jsonPath("$.path").value("/data"));
+    }
+
+    @Test
+    void getDataWithUnsupportedAcceptHeaderReturns406NotAcceptable() throws Exception {
+        when(pollingService.readData(null)).thenReturn(
+                new PollingDataResult(null, StorageFormat.JSON, "data/result.json", List.of()));
+
+        mockMvc.perform(get("/data").accept(MediaType.parseMediaType("text/csv")))
+                .andExpect(status().isNotAcceptable())
+                .andExpect(jsonPath("$.status").value(406))
+                .andExpect(jsonPath("$.error").value("Not Acceptable"))
                 .andExpect(jsonPath("$.path").value("/data"));
     }
 }

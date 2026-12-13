@@ -11,21 +11,21 @@ import com.aggregator.source.ApiSource;
 import com.aggregator.storage.DataStorageService;
 import com.aggregator.storage.StorageException;
 import com.aggregator.storage.StorageTarget;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 
 @Service
@@ -115,14 +115,46 @@ public class PollingService {
                     current.outputPath(),
                     current.limit());
             this.statusSnapshot = stopped;
-            return stopped;
+            return scheduler.isRunning() ? drainingSnapshot(stopped) : stopped;
         } finally {
             lifecycleLock.unlock();
         }
     }
 
+    @PreDestroy
+    public void shutdown() {
+        stop();
+    }
+
     public PollingStatusSnapshot getStatus() {
-        return statusSnapshot;
+        PollingStatusSnapshot snapshot = this.statusSnapshot;
+        boolean schedulerRunning = scheduler.isRunning();
+        if (snapshot.running() == schedulerRunning) {
+            return snapshot;
+        }
+        if (!schedulerRunning) {
+            return PollingStatusSnapshot.stopped(
+                    snapshot.n(),
+                    snapshot.t(),
+                    snapshot.format(),
+                    snapshot.mode(),
+                    snapshot.outputPath(),
+                    snapshot.limit());
+        }
+        return drainingSnapshot(snapshot);
+    }
+
+    private static PollingStatusSnapshot drainingSnapshot(PollingStatusSnapshot base) {
+        return new PollingStatusSnapshot(
+                true,
+                base.n(),
+                base.t(),
+                base.format(),
+                base.mode(),
+                base.outputPath(),
+                base.limit(),
+                base.activeSources(),
+                base.activeTasksCount());
     }
 
     public PollingDataResult readData(String sourceFilter) throws IOException, StorageException {
@@ -245,12 +277,13 @@ public class PollingService {
             FetchOptions fetchOptions,
             Map<String, List<Map<String, String>>> activeSourcesOut,
             List<PollTask> tasksOut) {
-        Set<Map<String, String>> uniqueNormalized = new LinkedHashSet<>();
+        Map<Map<String, String>, Map<String, String>> uniqueByCanonicalKey = new LinkedHashMap<>();
         for (Map<String, String> rawParams : rawParamSets) {
             Map<String, String> normalized = source.validateAndNormalizeParams(rawParams);
-            uniqueNormalized.add(normalized);
+            Map<String, String> canonicalKey = source.canonicalTaskParams(normalized, fetchOptions);
+            uniqueByCanonicalKey.putIfAbsent(canonicalKey, normalized);
         }
-        List<Map<String, String>> sourceParams = List.copyOf(uniqueNormalized);
+        List<Map<String, String>> sourceParams = List.copyOf(uniqueByCanonicalKey.values());
         activeSourcesOut.put(source.getName(), sourceParams);
         for (Map<String, String> normalizedParams : sourceParams) {
             tasksOut.add(new PollTask(source.getName(), normalizedParams, fetchOptions));
@@ -264,6 +297,7 @@ public class PollingService {
         StorageFormat explicitFormat = rawFormat != null ? parseStorageFormat(rawFormat) : null;
         Path explicitPath = rawOutputPath != null ? parseOutputPath(rawOutputPath) : null;
 
+        StorageTarget resolved;
         if (explicitFormat != null && explicitPath != null) {
             Optional<StorageFormat> pathFormat = StorageFormat.fromPath(explicitPath);
             if (pathFormat.isPresent() && pathFormat.get() != explicitFormat) {
@@ -271,20 +305,19 @@ public class PollingService {
                         "Conflicting 'format' (" + explicitFormat + ") and 'outputPath' extension (" + explicitPath
                                 + ")");
             }
-            return new StorageTarget(explicitPath, explicitFormat);
-        }
-
-        if (explicitFormat != null) {
+            resolved = new StorageTarget(explicitPath, explicitFormat);
+        } else if (explicitFormat != null) {
             Path alignedDefaultPath = alignPathExtension(defaults.outputPath(), explicitFormat);
-            return new StorageTarget(alignedDefaultPath, explicitFormat);
-        }
-
-        if (explicitPath != null) {
+            resolved = new StorageTarget(alignedDefaultPath, explicitFormat);
+        } else if (explicitPath != null) {
             StorageFormat resolvedFormat = StorageFormat.fromPath(explicitPath).orElse(defaults.format());
-            return new StorageTarget(explicitPath, resolvedFormat);
+            resolved = new StorageTarget(explicitPath, resolvedFormat);
+        } else {
+            resolved = new StorageTarget(defaults.outputPath(), defaults.format());
         }
 
-        return new StorageTarget(defaults.outputPath(), defaults.format());
+        validateWritableFilePath(resolved.path());
+        return resolved;
     }
 
     private static Path alignPathExtension(Path defaultPath, StorageFormat targetFormat) {
@@ -338,10 +371,39 @@ public class PollingService {
         if (rawPath.isBlank()) {
             throw new InvalidPollingRequestException("Parameter 'outputPath' must not be blank");
         }
+        String stripped = rawPath.strip();
+        if (stripped.endsWith("/") || stripped.endsWith("\\")) {
+            throw new InvalidPollingRequestException(
+                    "Parameter 'outputPath' must point to a file, not a directory: " + stripped);
+        }
         try {
-            return Path.of(rawPath.strip());
+            return Path.of(stripped);
         } catch (InvalidPathException e) {
-            throw new InvalidPollingRequestException("Invalid 'outputPath': " + rawPath.strip(), e);
+            throw new InvalidPollingRequestException("Invalid 'outputPath': " + stripped, e);
+        }
+    }
+
+    private static void validateWritableFilePath(Path path) {
+        Path normalized = path.toAbsolutePath().normalize();
+        if (path.getFileName() == null || normalized.getFileName() == null || normalized.getParent() == null) {
+            throw new InvalidPollingRequestException(
+                    "Parameter 'outputPath' must point to a file with a parent directory: " + path);
+        }
+        if (Files.isDirectory(normalized)) {
+            throw new InvalidPollingRequestException(
+                    "Parameter 'outputPath' must point to a file, not a directory: " + path);
+        }
+        if (Files.exists(normalized) && !Files.isRegularFile(normalized)) {
+            throw new InvalidPollingRequestException(
+                    "Parameter 'outputPath' must point to a regular file: " + path);
+        }
+        Path ancestor = normalized.getParent();
+        while (ancestor != null && !Files.exists(ancestor)) {
+            ancestor = ancestor.getParent();
+        }
+        if (ancestor != null && !Files.isDirectory(ancestor)) {
+            throw new InvalidPollingRequestException(
+                    "Invalid 'outputPath': parent path is not a directory: " + path);
         }
     }
 }

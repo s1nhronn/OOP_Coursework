@@ -115,6 +115,17 @@ class HackerNewsApiSourceTest {
     }
 
     @Test
+    void canonicalTaskParamsAppliesDefaultTagsAndLimit() {
+        HackerNewsApiSource source = new HackerNewsApiSource(mock(HttpClientGateway.class), mapper, clock, BASE_URL);
+
+        Map<String, String> compact = source.canonicalTaskParams(Map.of("query", "java"), new FetchOptions(5));
+        Map<String, String> explicit = source.canonicalTaskParams(
+                Map.of("query", "java", "tags", "story", "hitsPerPage", "5"), new FetchOptions(5));
+
+        assertThat(compact).isEqualTo(explicit);
+    }
+
+    @Test
     void fetchThrowsSourceParseExceptionWhenHitsMissingOrObjectIdNull() throws Exception {
         HttpClientGateway http = mock(HttpClientGateway.class);
         HackerNewsApiSource source = new HackerNewsApiSource(http, mapper, clock, BASE_URL);
@@ -126,6 +137,12 @@ class HackerNewsApiSourceTest {
                 .hasMessageContaining("hits");
 
         when(http.get(any(URI.class))).thenReturn(new HttpResponseData(200, "{\"hits\":[{\"title\":\"No ID\"}]}"));
+        assertThatThrownBy(() -> source.fetch(params, FetchOptions.defaults()))
+                .isInstanceOf(SourceParseException.class)
+                .hasMessageContaining("objectID");
+
+        when(http.get(any(URI.class)))
+                .thenReturn(new HttpResponseData(200, "{\"hits\":[{\"objectID\":\"   \",\"title\":\"Blank ID\"}]}"));
         assertThatThrownBy(() -> source.fetch(params, FetchOptions.defaults()))
                 .isInstanceOf(SourceParseException.class)
                 .hasMessageContaining("objectID");

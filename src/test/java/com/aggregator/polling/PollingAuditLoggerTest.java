@@ -2,6 +2,7 @@ package com.aggregator.polling;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.Appender;
 import ch.qos.logback.core.read.ListAppender;
 import com.aggregator.aggregator.AggregatorService;
 import com.aggregator.model.FetchOptions;
@@ -21,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,8 @@ import static org.mockito.Mockito.when;
 class PollingAuditLoggerTest {
 
     private Logger auditLogbackLogger;
+    private List<Appender<ILoggingEvent>> detachedAppenders;
+    private boolean previousAdditive;
     private ListAppender<ILoggingEvent> listAppender;
     private PollingAuditLogger auditLogger;
     private AggregatorService aggregatorService;
@@ -46,6 +50,12 @@ class PollingAuditLoggerTest {
     @BeforeEach
     void setUp() {
         auditLogbackLogger = (Logger) LoggerFactory.getLogger(PollingAuditLogger.AUDIT_LOGGER_NAME);
+        detachedAppenders = new ArrayList<>();
+        auditLogbackLogger.iteratorForAppenders().forEachRemaining(detachedAppenders::add);
+        detachedAppenders.forEach(auditLogbackLogger::detachAppender);
+        previousAdditive = auditLogbackLogger.isAdditive();
+        auditLogbackLogger.setAdditive(false);
+
         listAppender = new ListAppender<>();
         listAppender.start();
         auditLogbackLogger.addAppender(listAppender);
@@ -66,6 +76,8 @@ class PollingAuditLoggerTest {
     void tearDown() {
         auditLogbackLogger.detachAppender(listAppender);
         listAppender.stop();
+        detachedAppenders.forEach(auditLogbackLogger::addAppender);
+        auditLogbackLogger.setAdditive(previousAdditive);
         Thread.interrupted();
     }
 
