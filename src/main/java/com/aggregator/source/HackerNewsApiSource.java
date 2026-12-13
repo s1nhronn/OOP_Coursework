@@ -6,6 +6,8 @@ import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -13,30 +15,39 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
+@Component
 public final class HackerNewsApiSource implements ApiSource {
 
     public static final String NAME = "hacker-news";
 
     private static final String ITEM_URL_PREFIX = "https://news.ycombinator.com/item?id=";
+    private static final String DEFAULT_TAGS = "story";
+    private static final int MAX_QUERY_LENGTH = 200;
+    private static final Pattern TAGS_PATTERN = Pattern.compile("[a-zA-Z0-9_(),.-]{1,100}");
+    private static final Set<String> ALLOWED_KEYS = Set.of("query", "tags", "hitsPerPage");
 
     private final HttpClientGateway http;
     private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
-    private final String query;
 
-    public HackerNewsApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
-            String baseUrl, String query) {
+    public HackerNewsApiSource(
+            HttpClientGateway http,
+            JsonMapper mapper,
+            Clock clock,
+            @Value("${aggregator.sources.hacker-news.base-url}") String baseUrl) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl must not be null");
-        this.query = Objects.requireNonNull(query, "query must not be null");
     }
 
     @Override
@@ -46,17 +57,55 @@ public final class HackerNewsApiSource implements ApiSource {
 
     @Override
     public String getDescription() {
-        return "Hacker News (Algolia): stories matching query '" + query + "'";
+        return "Hacker News (Algolia): stories search";
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options)
+    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams) {
+        Map<String, String> sanitized = SourceSupport.sanitizeAndCheckKeys(NAME, rawParams, ALLOWED_KEYS);
+
+        String query = SourceSupport.requireParam(NAME, sanitized, "query");
+        if (query.length() > MAX_QUERY_LENGTH) {
+            throw new InvalidSourceParametersException(
+                    "Invalid parameters for source '" + NAME + "': 'query' length must be <= " + MAX_QUERY_LENGTH);
+        }
+
+        Map<String, String> normalized = new LinkedHashMap<>();
+        normalized.put("query", query);
+
+        if (sanitized.containsKey("tags")) {
+            String tags = sanitized.get("tags");
+            if (!TAGS_PATTERN.matcher(tags).matches()) {
+                throw new InvalidSourceParametersException(
+                        "Invalid parameters for source '" + NAME + "': invalid 'tags' format '" + tags + "'");
+            }
+            normalized.put("tags", tags);
+        }
+
+        if (sanitized.containsKey("hitsPerPage")) {
+            int hitsPerPage = SourceSupport.parseIntInRange(
+                    NAME, "hitsPerPage", sanitized.get("hitsPerPage"), 1, FetchOptions.MAX_LIMIT);
+            normalized.put("hitsPerPage", Integer.toString(hitsPerPage));
+        }
+
+        return Collections.unmodifiableMap(normalized);
+    }
+
+    @Override
+    public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
-        Map<String, String> params = new LinkedHashMap<>();
-        params.put("query", query);
-        params.put("tags", "story");
-        params.put("hitsPerPage", Integer.toString(options.limit()));
-        URI uri = SourceSupport.buildUri(baseUrl, params);
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(params);
+
+        int effectiveLimit = normalized.containsKey("hitsPerPage")
+                ? Integer.parseInt(normalized.get("hitsPerPage"))
+                : options.limit();
+
+        Map<String, String> queryParams = new LinkedHashMap<>();
+        queryParams.put("query", normalized.get("query"));
+        queryParams.put("tags", normalized.getOrDefault("tags", DEFAULT_TAGS));
+        queryParams.put("hitsPerPage", Integer.toString(effectiveLimit));
+        URI uri = SourceSupport.buildUri(baseUrl, queryParams);
 
         String body = http.get(uri).body();
         SearchResponseDto response = SourceSupport.parse(mapper, body, SearchResponseDto.class, NAME);
@@ -66,7 +115,7 @@ public final class HackerNewsApiSource implements ApiSource {
 
         Instant fetchedAt = clock.instant();
         List<HitDto> hits = response.hits();
-        int count = Math.min(options.limit(), hits.size());
+        int count = Math.min(effectiveLimit, hits.size());
         List<UnifiedRecord> records = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             records.add(toRecord(hits.get(i), fetchedAt));

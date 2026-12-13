@@ -5,6 +5,8 @@ import com.aggregator.http.HttpClientGateway;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -12,29 +14,37 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
+@Component
 public final class UsgsEarthquakeApiSource implements ApiSource {
 
     public static final String NAME = "usgs-earthquake";
+
+    private static final String DEFAULT_ORDER_BY = "time";
+    private static final Set<String> ALLOWED_KEYS = Set.of("minmagnitude", "maxmagnitude", "orderby", "limit");
+    private static final Set<String> ALLOWED_ORDER_BY = Set.of("time", "time-asc", "magnitude", "magnitude-asc");
 
     private final HttpClientGateway http;
     private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
-    private final double minMagnitude;
 
-    public UsgsEarthquakeApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
-            String baseUrl, double minMagnitude) {
+    public UsgsEarthquakeApiSource(
+            HttpClientGateway http,
+            JsonMapper mapper,
+            Clock clock,
+            @Value("${aggregator.sources.usgs-earthquake.base-url}") String baseUrl) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl must not be null");
-        this.minMagnitude = minMagnitude;
     }
 
     @Override
@@ -44,18 +54,67 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
 
     @Override
     public String getDescription() {
-        return String.format(Locale.ROOT, "USGS: latest earthquakes with magnitude >= %.1f", minMagnitude);
+        return "USGS: latest earthquakes in GeoJSON format";
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options)
+    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams) {
+        Map<String, String> sanitized = SourceSupport.sanitizeAndCheckKeys(NAME, rawParams, ALLOWED_KEYS);
+
+        String minMagRaw = SourceSupport.requireParam(NAME, sanitized, "minmagnitude");
+        double minMag = SourceSupport.parseFiniteDouble(NAME, "minmagnitude", minMagRaw, 0.0, 10.0);
+
+        Map<String, String> normalized = new LinkedHashMap<>();
+        normalized.put("minmagnitude", minMagRaw);
+
+        if (sanitized.containsKey("maxmagnitude")) {
+            String maxMagRaw = sanitized.get("maxmagnitude");
+            double maxMag = SourceSupport.parseFiniteDouble(NAME, "maxmagnitude", maxMagRaw, 0.0, 10.0);
+            if (maxMag < minMag) {
+                throw new InvalidSourceParametersException(
+                        "Invalid parameters for source '" + NAME
+                                + "': 'maxmagnitude' must be >= 'minmagnitude'");
+            }
+            normalized.put("maxmagnitude", maxMagRaw);
+        }
+
+        if (sanitized.containsKey("orderby")) {
+            String orderBy = sanitized.get("orderby");
+            if (!ALLOWED_ORDER_BY.contains(orderBy)) {
+                throw new InvalidSourceParametersException(
+                        "Invalid parameters for source '" + NAME + "': 'orderby' must be one of "
+                                + ALLOWED_ORDER_BY + ", but was '" + orderBy + "'");
+            }
+            normalized.put("orderby", orderBy);
+        }
+
+        if (sanitized.containsKey("limit")) {
+            int limit = SourceSupport.parseIntInRange(NAME, "limit", sanitized.get("limit"), 1, FetchOptions.MAX_LIMIT);
+            normalized.put("limit", Integer.toString(limit));
+        }
+
+        return Collections.unmodifiableMap(normalized);
+    }
+
+    @Override
+    public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
-        Map<String, String> params = new LinkedHashMap<>();
-        params.put("format", "geojson");
-        params.put("minmagnitude", Double.toString(minMagnitude));
-        params.put("limit", Integer.toString(options.limit()));
-        params.put("orderby", "time");
-        URI uri = SourceSupport.buildUri(baseUrl, params);
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(params);
+
+        int effectiveLimit = normalized.containsKey("limit")
+                ? Integer.parseInt(normalized.get("limit"))
+                : options.limit();
+
+        Map<String, String> queryParams = new LinkedHashMap<>();
+        queryParams.put("format", "geojson");
+        queryParams.put("minmagnitude", normalized.get("minmagnitude"));
+        if (normalized.containsKey("maxmagnitude")) {
+            queryParams.put("maxmagnitude", normalized.get("maxmagnitude"));
+        }
+        queryParams.put("limit", Integer.toString(effectiveLimit));
+        queryParams.put("orderby", normalized.getOrDefault("orderby", DEFAULT_ORDER_BY));
+        URI uri = SourceSupport.buildUri(baseUrl, queryParams);
 
         String body = http.get(uri).body();
         FeatureCollectionDto collection = SourceSupport.parse(mapper, body, FeatureCollectionDto.class, NAME);
@@ -65,7 +124,7 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
 
         Instant fetchedAt = clock.instant();
         List<FeatureDto> features = collection.features();
-        int count = Math.min(options.limit(), features.size());
+        int count = Math.min(effectiveLimit, features.size());
         List<UnifiedRecord> records = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             records.add(toRecord(features.get(i), fetchedAt));

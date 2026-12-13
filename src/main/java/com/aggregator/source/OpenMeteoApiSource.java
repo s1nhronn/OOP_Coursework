@@ -6,21 +6,28 @@ import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
+@Component
 public final class OpenMeteoApiSource implements ApiSource {
 
     public static final String NAME = "open-meteo";
@@ -28,22 +35,24 @@ public final class OpenMeteoApiSource implements ApiSource {
     private static final String CURRENT_VARIABLES = "temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code";
     private static final String HOURLY_VARIABLES = "temperature_2m,wind_speed_10m";
     private static final String DEFAULT_TEMPERATURE_UNIT = "°C";
+    private static final String DEFAULT_FORECAST_DAYS = "1";
+    private static final String DEFAULT_TIMEZONE = "UTC";
+    private static final Set<String> ALLOWED_KEYS = Set.of("latitude", "longitude", "forecast_days", "timezone");
 
     private final HttpClientGateway http;
     private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
-    private final double latitude;
-    private final double longitude;
 
-    public OpenMeteoApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
-            String baseUrl, double latitude, double longitude) {
+    public OpenMeteoApiSource(
+            HttpClientGateway http,
+            JsonMapper mapper,
+            Clock clock,
+            @Value("${aggregator.sources.open-meteo.base-url}") String baseUrl) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl must not be null");
-        this.latitude = latitude;
-        this.longitude = longitude;
     }
 
     @Override
@@ -53,21 +62,58 @@ public final class OpenMeteoApiSource implements ApiSource {
 
     @Override
     public String getDescription() {
-        return String.format(Locale.ROOT,
-                "Open-Meteo: current weather and hourly forecast for (%.4f, %.4f)", latitude, longitude);
+        return "Open-Meteo: current weather and hourly forecast";
     }
 
     @Override
-    public List<UnifiedRecord> fetch(FetchOptions options)
+    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams) {
+        Map<String, String> sanitized = SourceSupport.sanitizeAndCheckKeys(NAME, rawParams, ALLOWED_KEYS);
+
+        String latRaw = SourceSupport.requireParam(NAME, sanitized, "latitude");
+        SourceSupport.parseFiniteDouble(NAME, "latitude", latRaw, -90.0, 90.0);
+
+        String lonRaw = SourceSupport.requireParam(NAME, sanitized, "longitude");
+        SourceSupport.parseFiniteDouble(NAME, "longitude", lonRaw, -180.0, 180.0);
+
+        Map<String, String> normalized = new LinkedHashMap<>();
+        normalized.put("latitude", latRaw);
+        normalized.put("longitude", lonRaw);
+
+        if (sanitized.containsKey("forecast_days")) {
+            int days = SourceSupport.parseIntInRange(NAME, "forecast_days", sanitized.get("forecast_days"), 1, 16);
+            normalized.put("forecast_days", Integer.toString(days));
+        }
+
+        if (sanitized.containsKey("timezone")) {
+            String timezone = sanitized.get("timezone");
+            if (!"auto".equals(timezone)) {
+                try {
+                    ZoneId.of(timezone);
+                } catch (DateTimeException e) {
+                    throw new InvalidSourceParametersException(
+                            "Invalid parameters for source '" + NAME + "': invalid timezone '" + timezone + "'", e);
+                }
+            }
+            normalized.put("timezone", timezone);
+        }
+
+        return Collections.unmodifiableMap(normalized);
+    }
+
+    @Override
+    public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException {
-        Map<String, String> params = new LinkedHashMap<>();
-        params.put("latitude", Double.toString(latitude));
-        params.put("longitude", Double.toString(longitude));
-        params.put("current", CURRENT_VARIABLES);
-        params.put("hourly", HOURLY_VARIABLES);
-        params.put("forecast_days", "1");
-        params.put("timezone", "UTC");
-        URI uri = SourceSupport.buildUri(baseUrl, params);
+        Objects.requireNonNull(options, "options must not be null");
+        Map<String, String> normalized = validateAndNormalizeParams(params);
+
+        Map<String, String> queryParams = new LinkedHashMap<>();
+        queryParams.put("latitude", normalized.get("latitude"));
+        queryParams.put("longitude", normalized.get("longitude"));
+        queryParams.put("current", CURRENT_VARIABLES);
+        queryParams.put("hourly", HOURLY_VARIABLES);
+        queryParams.put("forecast_days", normalized.getOrDefault("forecast_days", DEFAULT_FORECAST_DAYS));
+        queryParams.put("timezone", normalized.getOrDefault("timezone", DEFAULT_TIMEZONE));
+        URI uri = SourceSupport.buildUri(baseUrl, queryParams);
 
         String body = http.get(uri).body();
         ForecastDto forecast = SourceSupport.parse(mapper, body, ForecastDto.class, NAME);

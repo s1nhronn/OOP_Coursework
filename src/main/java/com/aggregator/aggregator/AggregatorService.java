@@ -1,80 +1,54 @@
 package com.aggregator.aggregator;
 
 import com.aggregator.http.ApiHttpException;
-import com.aggregator.model.AggregationResult;
-import com.aggregator.model.FetchOptions;
-import com.aggregator.model.SourceError;
+import com.aggregator.model.PollTask;
 import com.aggregator.model.SourceFetchResult;
+import com.aggregator.model.SourceFetchResult.Failure;
+import com.aggregator.model.SourceFetchResult.FailureKind;
+import com.aggregator.model.SourceFetchResult.Success;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.source.ApiSource;
 import com.aggregator.source.SourceParseException;
+import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.time.Clock;
+import java.net.http.HttpTimeoutException;
 import java.time.DateTimeException;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
+@Service
 public final class AggregatorService {
 
     private final SourceRegistry sourceRegistry;
-    private final Clock clock;
 
-    public AggregatorService(SourceRegistry sourceRegistry, Clock clock) {
+    public AggregatorService(SourceRegistry sourceRegistry) {
         this.sourceRegistry = Objects.requireNonNull(sourceRegistry, "sourceRegistry must not be null");
-        this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    public AggregationResult aggregate(Collection<String> sourceNames, boolean fetchAll, FetchOptions options)
-            throws InterruptedException {
-        Objects.requireNonNull(options, "options must not be null");
-        List<ApiSource> sources = sourceRegistry.resolve(sourceNames, fetchAll);
+    public SourceFetchResult fetch(PollTask task) {
+        Objects.requireNonNull(task, "task must not be null");
+        ApiSource source = sourceRegistry.getRequired(task.sourceName());
 
-        long startNanos = System.nanoTime();
-        List<SourceFetchResult> results = fetchAll(sources, options);
-        long totalMs = elapsedMs(startNanos);
-
-        return collect(results, totalMs);
-    }
-
-    private List<SourceFetchResult> fetchAll(List<ApiSource> sources, FetchOptions options)
-            throws InterruptedException {
-        List<SourceFetchResult> results = new ArrayList<>(sources.size());
-        for (ApiSource source : sources) {
-            results.add(fetchSafely(source, options));
-        }
-        return results;
-    }
-
-    private static SourceFetchResult fetchSafely(ApiSource source, FetchOptions options)
-            throws InterruptedException {
         long startNanos = System.nanoTime();
         try {
-            List<UnifiedRecord> records = source.fetch(options);
-            return new SourceFetchResult.Success(source.getName(), records, elapsedMs(startNanos));
-        } catch (ApiHttpException | SourceParseException | IOException | DateTimeException e) {
-            return new SourceFetchResult.Failure(source.getName(), describe(e), elapsedMs(startNanos));
+            List<UnifiedRecord> records = source.fetch(task.params(), task.options());
+            return new Success(source.getName(), records, elapsedMs(startNanos));
+        } catch (HttpTimeoutException e) {
+            return new Failure(source.getName(), FailureKind.TIMEOUT, null, describe(e), elapsedMs(startNanos));
+        } catch (ApiHttpException e) {
+            return new Failure(
+                    source.getName(), FailureKind.HTTP_ERROR, e.statusCode(), describe(e), elapsedMs(startNanos));
+        } catch (SourceParseException | DateTimeException e) {
+            return new Failure(source.getName(), FailureKind.PARSE_ERROR, null, describe(e), elapsedMs(startNanos));
+        } catch (IOException e) {
+            return new Failure(source.getName(), FailureKind.IO_ERROR, null, describe(e), elapsedMs(startNanos));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Failure(source.getName(), FailureKind.INTERRUPTED, null, describe(e), elapsedMs(startNanos));
+        } catch (RuntimeException e) {
+            return new Failure(source.getName(), FailureKind.UNEXPECTED, null, describe(e), elapsedMs(startNanos));
         }
-    }
-
-    private AggregationResult collect(List<SourceFetchResult> results, long totalMs) {
-        List<UnifiedRecord> records = new ArrayList<>();
-        List<SourceError> errors = new ArrayList<>();
-        List<String> succeeded = new ArrayList<>();
-
-        for (SourceFetchResult result : results) {
-            switch (result) {
-                case SourceFetchResult.Success success -> {
-                    records.addAll(success.records());
-                    succeeded.add(success.sourceName());
-                }
-                case SourceFetchResult.Failure failure ->
-                    errors.add(new SourceError(failure.sourceName(), failure.errorMessage(), clock.instant()));
-            }
-        }
-        return new AggregationResult(records, errors, succeeded, totalMs);
     }
 
     private static String describe(Throwable error) {

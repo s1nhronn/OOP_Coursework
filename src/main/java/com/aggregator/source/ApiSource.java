@@ -6,6 +6,7 @@ import com.aggregator.model.UnifiedRecord;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 public interface ApiSource {
 
@@ -13,6 +14,8 @@ public interface ApiSource {
 
     String getDescription();
 
-    List<UnifiedRecord> fetch(FetchOptions options)
+    Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams);
+
+    List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
             throws IOException, InterruptedException, ApiHttpException, SourceParseException;
 }

@@ -1,23 +1,24 @@
 package com.aggregator.aggregator;
 
-import com.aggregator.model.SourceInfo;
 import com.aggregator.source.ApiSource;
+import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 
+@Component
 public final class SourceRegistry {
 
     private final Map<String, ApiSource> sourcesByName = new LinkedHashMap<>();
 
     public SourceRegistry(List<ApiSource> sources) {
+        Objects.requireNonNull(sources, "sources must not be null");
         for (ApiSource source : sources) {
+            Objects.requireNonNull(source, "source must not be null");
             String key = normalize(source.getName());
             if (sourcesByName.putIfAbsent(key, source) != null) {
                 throw new IllegalArgumentException("Duplicate source name: " + source.getName());
@@ -25,39 +26,30 @@ public final class SourceRegistry {
         }
     }
 
-    public List<ApiSource> resolve(Collection<String> names, boolean all) {
-        if (all) {
-            return List.copyOf(sourcesByName.values());
+    public ApiSource getRequired(String name) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Source name must not be blank. Available sources: "
+                    + String.join(", ", availableSourceNames()));
         }
-        Set<String> requested = new LinkedHashSet<>();
-        for (String name : names) {
-            if (name != null && !name.isBlank()) {
-                requested.add(normalize(name));
-            }
+        String key = normalize(name);
+        ApiSource source = sourcesByName.get(key);
+        if (source == null) {
+            throw new IllegalArgumentException("Unknown source '" + name.strip()
+                    + "'. Available sources: " + String.join(", ", availableSourceNames()));
         }
-        if (requested.isEmpty()) {
-            throw new IllegalArgumentException("No sources selected. Available sources: " + availableNames());
-        }
-
-        List<String> unknown = requested.stream().filter(name -> !sourcesByName.containsKey(name)).toList();
-        if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("Unknown source(s): " + String.join(", ", unknown)
-                    + ". Available sources: " + availableNames());
-        }
-
-        List<ApiSource> selected = new ArrayList<>();
-        requested.forEach(name -> selected.add(sourcesByName.get(name)));
-        return List.copyOf(selected);
+        return source;
     }
 
-    public List<SourceInfo> listSources() {
-        return sourcesByName.values().stream()
-                .map(source -> new SourceInfo(source.getName(), source.getDescription()))
-                .toList();
+    public boolean contains(String name) {
+        return name != null && !name.isBlank() && sourcesByName.containsKey(normalize(name));
     }
 
-    private String availableNames() {
-        return String.join(", ", sourcesByName.keySet());
+    public List<String> availableSourceNames() {
+        return List.copyOf(sourcesByName.keySet());
+    }
+
+    public List<ApiSource> allSources() {
+        return List.copyOf(Collections.unmodifiableCollection(sourcesByName.values()));
     }
 
     private static String normalize(String name) {
