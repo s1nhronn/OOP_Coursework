@@ -9,6 +9,7 @@ import com.aggregator.storage.StorageTarget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -57,7 +58,7 @@ public final class PollingTaskHandler {
                 }
                 case SourceFetchResult.Failure failure -> outcome = failure.auditResult();
             }
-        } catch (StorageException | IOException e) {
+        } catch (StorageException | IOException | JacksonException e) {
             log.warn("Failed to persist records for task {} ({}): {}",
                     task.sourceName(), task.formattedParams(), e.getMessage());
             outcome = "ERROR(" + e.getClass().getSimpleName() + ")";

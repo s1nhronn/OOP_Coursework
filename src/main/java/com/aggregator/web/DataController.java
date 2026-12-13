@@ -1,5 +1,6 @@
 package com.aggregator.web;
 
+import com.aggregator.polling.InvalidPollingRequestException;
 import com.aggregator.polling.PollingService;
 import com.aggregator.storage.StorageException;
 import com.aggregator.web.dto.DataResponse;
@@ -23,7 +24,7 @@ public class DataController {
 
     @GetMapping
     public DataResponse getData(@RequestParam(name = "source", required = false) String source)
-            throws IOException, StorageException {
+            throws IOException, StorageException, InvalidPollingRequestException {
         return DataResponse.from(pollingService.readData(source));
     }
 }

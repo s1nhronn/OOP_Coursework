@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 @Component
 public final class SourceRegistry {
@@ -38,6 +39,13 @@ public final class SourceRegistry {
                     + "'. Available sources: " + String.join(", ", availableSourceNames()));
         }
         return source;
+    }
+
+    public Optional<ApiSource> find(String name) {
+        if (name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(sourcesByName.get(normalize(name)));
     }
 
     public boolean contains(String name) {

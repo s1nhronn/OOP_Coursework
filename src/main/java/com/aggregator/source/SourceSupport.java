@@ -1,6 +1,5 @@
 package com.aggregator.source;
 
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -16,6 +15,7 @@ import java.util.stream.Collectors;
 final class SourceSupport {
 
     private static final Pattern DECIMAL_PATTERN = Pattern.compile("^[+-]?(\\d+(\\.\\d+)?|\\.\\d+)$");
+    private static final Pattern INTEGER_PATTERN = Pattern.compile("^[+-]?\\d{1,9}$");
 
     private SourceSupport() {
     }
@@ -32,19 +32,16 @@ final class SourceSupport {
         if (body == null || body.isBlank()) {
             throw new SourceParseException(sourceName + ": empty JSON response");
         }
-        try {
-            T value = mapper.readValue(body, type);
-            if (value == null) {
-                throw new SourceParseException(sourceName + ": empty JSON response");
-            }
-            return value;
-        } catch (JacksonException e) {
-            throw new SourceParseException(sourceName + ": invalid JSON response: " + e.getOriginalMessage(), e);
+        T value = mapper.readValue(body, type);
+        if (value == null) {
+            throw new SourceParseException(sourceName + ": empty JSON response");
         }
+        return value;
     }
 
     static Map<String, String> sanitizeAndCheckKeys(
-            String sourceName, Map<String, String> rawParams, Set<String> allowedKeys) {
+            String sourceName, Map<String, String> rawParams, Set<String> allowedKeys)
+            throws InvalidSourceParametersException {
         if (rawParams == null) {
             throw new InvalidSourceParametersException(
                     "Parameters map for source '" + sourceName + "' must not be null");
@@ -76,7 +73,8 @@ final class SourceSupport {
         return sanitized;
     }
 
-    static String requireParam(String sourceName, Map<String, String> sanitized, String key) {
+    static String requireParam(String sourceName, Map<String, String> sanitized, String key)
+            throws InvalidSourceParametersException {
         String value = sanitized.get(key);
         if (value == null || value.isBlank()) {
             throw new InvalidSourceParametersException(
@@ -85,21 +83,14 @@ final class SourceSupport {
         return value;
     }
 
-    static double parseFiniteDouble(String sourceName, String key, String raw, double min, double max) {
+    static double parseFiniteDouble(String sourceName, String key, String raw, double min, double max)
+            throws InvalidSourceParametersException {
         if (!DECIMAL_PATTERN.matcher(raw).matches()) {
             throw new InvalidSourceParametersException(
                     "Invalid parameters for source '" + sourceName + "': '" + key
                             + "' must be a valid decimal number, but was '" + raw + "'");
         }
-        double parsed;
-        try {
-            parsed = Double.parseDouble(raw);
-        } catch (NumberFormatException e) {
-            throw new InvalidSourceParametersException(
-                    "Invalid parameters for source '" + sourceName + "': '" + key
-                            + "' must be a valid number, but was '" + raw + "'",
-                    e);
-        }
+        double parsed = Double.parseDouble(raw);
         if (!Double.isFinite(parsed) || parsed < min || parsed > max) {
             throw new InvalidSourceParametersException(
                     "Invalid parameters for source '" + sourceName + "': '" + key
@@ -116,16 +107,14 @@ final class SourceSupport {
         return normalized.toPlainString();
     }
 
-    static int parseIntInRange(String sourceName, String key, String raw, int min, int max) {
-        int parsed;
-        try {
-            parsed = Integer.parseInt(raw);
-        } catch (NumberFormatException e) {
+    static int parseIntInRange(String sourceName, String key, String raw, int min, int max)
+            throws InvalidSourceParametersException {
+        if (!INTEGER_PATTERN.matcher(raw).matches()) {
             throw new InvalidSourceParametersException(
                     "Invalid parameters for source '" + sourceName + "': '" + key
-                            + "' must be an integer, but was '" + raw + "'",
-                    e);
+                            + "' must be an integer, but was '" + raw + "'");
         }
+        int parsed = Integer.parseInt(raw);
         if (parsed < min || parsed > max) {
             throw new InvalidSourceParametersException(
                     "Invalid parameters for source '" + sourceName + "': '" + key

@@ -21,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -180,6 +181,9 @@ class PollingServiceTest {
         assertThatThrownBy(() -> service.start(new PollingStartParams(
                 Map.of("unknown-api", List.of(Map.of("a", "b"))), 2, 5, null, null, null, null)))
                 .isInstanceOf(InvalidPollingRequestException.class);
+        assertThatThrownBy(() -> service.start(new PollingStartParams(
+                null, 2, 5, null, null, "bad\u0000path.json", null)))
+                .isInstanceOf(InvalidPathException.class);
         assertThatThrownBy(() -> service.start(new PollingStartParams(
                 Map.of("open-meteo", List.of(Map.of("latitude", "999", "longitude", "0"))), 2, 5, null, null, null, null)))
                 .isInstanceOf(InvalidSourceParametersException.class);

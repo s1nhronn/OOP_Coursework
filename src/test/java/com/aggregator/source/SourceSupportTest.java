@@ -57,11 +57,9 @@ class SourceSupportTest {
     }
 
     @Test
-    void parseInvalidJsonWrapsJacksonExceptionIntoSourceParseException() {
+    void parseInvalidJsonPropagatesJacksonExceptionWithoutWrapping() {
         assertThatThrownBy(() -> SourceSupport.parse(mapper, "{broken json", SampleDto.class, "test-api"))
-                .isInstanceOf(SourceParseException.class)
-                .hasMessageContaining("invalid JSON response")
-                .hasCauseInstanceOf(JacksonException.class);
+                .isInstanceOf(JacksonException.class);
     }
 
     record SampleDto(String name, int count) {

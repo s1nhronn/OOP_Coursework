@@ -6,6 +6,7 @@ import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
@@ -95,7 +96,7 @@ class OpenMeteoApiSourceTest {
     }
 
     @Test
-    void validateAndNormalizeParamsCanonicalizesOrderAndValidatesAutoTimezone() {
+    void validateAndNormalizeParamsCanonicalizesOrderAndValidatesAutoTimezone() throws Exception {
         OpenMeteoApiSource source = new OpenMeteoApiSource(mock(HttpClientGateway.class), mapper, clock, BASE_URL);
         Map<String, String> raw = new LinkedHashMap<>();
         raw.put("timezone", " auto ");
@@ -150,7 +151,7 @@ class OpenMeteoApiSourceTest {
     }
 
     @Test
-    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() {
+    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() throws Exception {
         OpenMeteoApiSource source = new OpenMeteoApiSource(mock(HttpClientGateway.class), mapper, clock, BASE_URL);
 
         Map<String, String> compact = source.canonicalTaskParams(
@@ -182,6 +183,6 @@ class OpenMeteoApiSourceTest {
 
         when(http.get(any(URI.class))).thenReturn(new HttpResponseData(200, "{not-json"));
         assertThatThrownBy(() -> source.fetch(params, FetchOptions.defaults()))
-                .isInstanceOf(SourceParseException.class);
+                .isInstanceOf(JacksonException.class);
     }
 }

@@ -14,12 +14,15 @@ public interface ApiSource {
 
     String getDescription();
 
-    Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams);
+    Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams)
+            throws InvalidSourceParametersException;
 
-    default Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+    default Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options)
+            throws InvalidSourceParametersException {
         return normalizedParams;
     }
 
     List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
-            throws IOException, InterruptedException, ApiHttpException, SourceParseException;
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException,
+            InvalidSourceParametersException;
 }

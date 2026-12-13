@@ -9,6 +9,7 @@ import com.aggregator.model.UnifiedRecord;
 import com.aggregator.source.ApiSource;
 import com.aggregator.source.SourceParseException;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.net.URI;
@@ -52,6 +53,9 @@ class AggregatorServiceTest {
         assertFailure(service.fetch(task), FailureKind.HTTP_ERROR, "ERROR(HTTP_503)");
 
         doThrow(new SourceParseException("bad json")).when(source).fetch(any(), any());
+        assertFailure(service.fetch(task), FailureKind.PARSE_ERROR, "ERROR(SourceParseException)");
+
+        doThrow(mock(JacksonException.class)).when(source).fetch(any(), any());
         assertFailure(service.fetch(task), FailureKind.PARSE_ERROR, "ERROR(SourceParseException)");
 
         doThrow(new DateTimeException("bad date")).when(source).fetch(any(), any());

@@ -5,6 +5,7 @@ import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -62,13 +63,13 @@ class JsonDataStorageTest {
     }
 
     @Test
-    void corruptedJsonThrowsStorageExceptionAndMissingFileThrowsNoSuchFile() throws Exception {
+    void corruptedJsonPropagatesJacksonExceptionAndMissingFileThrowsNoSuchFile() throws Exception {
         Path missing = tempDir.resolve("missing.json");
         assertThatThrownBy(() -> storage.readAll(missing)).isInstanceOf(NoSuchFileException.class);
 
         Path broken = tempDir.resolve("broken.json");
         Files.writeString(broken, "{not-valid-json");
-        assertThatThrownBy(() -> storage.readAll(broken)).isInstanceOf(StorageException.class);
+        assertThatThrownBy(() -> storage.readAll(broken)).isInstanceOf(JacksonException.class);
     }
 
     @Test

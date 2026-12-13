@@ -1,7 +1,10 @@
 package com.aggregator.web;
 
+import com.aggregator.polling.InvalidPollingRequestException;
+import com.aggregator.polling.PollingAlreadyRunningException;
 import com.aggregator.polling.PollingService;
 import com.aggregator.polling.PollingStartParams;
+import com.aggregator.source.InvalidSourceParametersException;
 import com.aggregator.storage.StorageException;
 import com.aggregator.web.dto.PollingStartRequest;
 import com.aggregator.web.dto.PollingStatusResponse;
@@ -26,7 +29,8 @@ public class PollingController {
 
     @PostMapping("/start")
     public PollingStatusResponse start(@RequestBody(required = false) PollingStartRequest request)
-            throws IOException, StorageException {
+            throws IOException, StorageException, PollingAlreadyRunningException,
+            InvalidPollingRequestException, InvalidSourceParametersException {
         PollingStartParams params = request == null ? PollingStartParams.defaults() : request.toStartParams();
         return PollingStatusResponse.from(pollingService.start(params));
     }

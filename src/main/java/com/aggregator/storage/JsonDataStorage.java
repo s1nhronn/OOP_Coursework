@@ -4,7 +4,6 @@ import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,13 +48,8 @@ public final class JsonDataStorage implements DataStorage {
             }
             toWrite.addAll(records);
 
-            StorageFiles.writeAtomically(path, tempFile -> {
-                try {
-                    mapper.writerWithDefaultPrettyPrinter().writeValue(tempFile.toFile(), toWrite);
-                } catch (JacksonException e) {
-                    throw new StorageException("Failed to write JSON file " + path + ": " + e.getOriginalMessage(), e);
-                }
-            });
+            StorageFiles.writeAtomically(
+                    path, tempFile -> mapper.writerWithDefaultPrettyPrinter().writeValue(tempFile.toFile(), toWrite));
         } finally {
             writeLock.unlock();
         }
@@ -73,16 +67,12 @@ public final class JsonDataStorage implements DataStorage {
         }
     }
 
-    private List<UnifiedRecord> readAllUnlocked(Path path) throws IOException, StorageException {
+    private List<UnifiedRecord> readAllUnlocked(Path path) throws IOException {
         StorageFiles.requireReadableFile(path);
         if (!StorageFiles.hasContent(path)) {
             return List.of();
         }
-        try {
-            List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
-            return records == null ? List.of() : List.copyOf(records);
-        } catch (JacksonException e) {
-            throw new StorageException("Failed to read JSON file " + path + ": " + e.getOriginalMessage(), e);
-        }
+        List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
+        return records == null ? List.of() : List.copyOf(records);
     }
 }

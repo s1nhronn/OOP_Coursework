@@ -13,10 +13,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.core.JacksonException;
 
 import java.time.Instant;
 import java.util.List;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -80,13 +82,21 @@ class DataControllerTest {
 
     @Test
     void getDataWhenStorageFailsReturns500() throws Exception {
-        when(pollingService.readData(null)).thenThrow(new StorageException("Corrupted JSON file"));
+        when(pollingService.readData(null))
+                .thenThrow(new StorageException("Corrupted CSV header"))
+                .thenThrow(mock(JacksonException.class));
 
         mockMvc.perform(get("/data"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.error").value("Internal Server Error"))
-                .andExpect(jsonPath("$.message").value("Storage error: Corrupted JSON file"))
+                .andExpect(jsonPath("$.message").value("Storage error: Corrupted CSV header"))
+                .andExpect(jsonPath("$.path").value("/data"));
+
+        mockMvc.perform(get("/data"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.error").value("Internal Server Error"))
                 .andExpect(jsonPath("$.path").value("/data"));
     }
 

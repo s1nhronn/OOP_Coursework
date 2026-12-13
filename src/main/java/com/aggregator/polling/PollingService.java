@@ -8,6 +8,7 @@ import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
 import com.aggregator.source.ApiSource;
+import com.aggregator.source.InvalidSourceParametersException;
 import com.aggregator.storage.DataStorageService;
 import com.aggregator.storage.StorageException;
 import com.aggregator.storage.StorageTarget;
@@ -16,7 +17,6 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -65,7 +65,9 @@ public class PollingService {
                 pollingProps.limit());
     }
 
-    public PollingStatusSnapshot start(PollingStartParams params) throws IOException, StorageException {
+    public PollingStatusSnapshot start(PollingStartParams params)
+            throws IOException, StorageException, PollingAlreadyRunningException,
+            InvalidPollingRequestException, InvalidSourceParametersException {
         lifecycleLock.lock();
         try {
             // 1. Check !running -> 409 Conflict FIRST
@@ -89,7 +91,7 @@ public class PollingService {
                         sessionConfig.n(),
                         Duration.ofSeconds(sessionConfig.t()),
                         taskHandler.forTarget(target));
-            } catch (RuntimeException e) {
+            } catch (PollingAlreadyRunningException | RuntimeException e) {
                 this.currentTarget = previousTarget;
                 throw e;
             }
@@ -157,7 +159,8 @@ public class PollingService {
                 base.activeTasksCount());
     }
 
-    public PollingDataResult readData(String sourceFilter) throws IOException, StorageException {
+    public PollingDataResult readData(String sourceFilter)
+            throws IOException, StorageException, InvalidPollingRequestException {
         Optional<String> normalizedFilter;
         if (sourceFilter == null) {
             normalizedFilter = Optional.empty();
@@ -177,7 +180,8 @@ public class PollingService {
                 records);
     }
 
-    private PollingSessionConfig resolveAndValidate(PollingStartParams params) {
+    private PollingSessionConfig resolveAndValidate(PollingStartParams params)
+            throws InvalidPollingRequestException, InvalidSourceParametersException {
         AggregatorProperties.PollingProperties pollingDefaults = properties.polling();
         AggregatorProperties.StorageProperties storageDefaults = properties.storage();
 
@@ -225,7 +229,7 @@ public class PollingService {
             Map<String, List<Map<String, String>>> requestedSources,
             FetchOptions fetchOptions,
             Map<String, List<Map<String, String>>> activeSourcesOut,
-            List<PollTask> tasksOut) {
+            List<PollTask> tasksOut) throws InvalidPollingRequestException, InvalidSourceParametersException {
 
         if (requestedSources == null) {
             if (properties.sources().isEmpty()) {
@@ -276,7 +280,7 @@ public class PollingService {
             List<Map<String, String>> rawParamSets,
             FetchOptions fetchOptions,
             Map<String, List<Map<String, String>>> activeSourcesOut,
-            List<PollTask> tasksOut) {
+            List<PollTask> tasksOut) throws InvalidSourceParametersException {
         Map<Map<String, String>, Map<String, String>> uniqueByCanonicalKey = new LinkedHashMap<>();
         for (Map<String, String> rawParams : rawParamSets) {
             Map<String, String> normalized = source.validateAndNormalizeParams(rawParams);
@@ -293,7 +297,7 @@ public class PollingService {
     private StorageTarget resolveStorageTarget(
             String rawFormat,
             String rawOutputPath,
-            AggregatorProperties.StorageProperties defaults) {
+            AggregatorProperties.StorageProperties defaults) throws InvalidPollingRequestException {
         StorageFormat explicitFormat = rawFormat != null ? parseStorageFormat(rawFormat) : null;
         Path explicitPath = rawOutputPath != null ? parseOutputPath(rawOutputPath) : null;
 
@@ -333,41 +337,45 @@ public class PollingService {
         return parent != null ? parent.resolve(renamed) : Path.of(renamed);
     }
 
-    private ApiSource resolveSourceOrThrow(String rawName) {
-        try {
-            return sourceRegistry.getRequired(rawName);
-        } catch (IllegalArgumentException e) {
-            throw new InvalidPollingRequestException(e.getMessage(), e);
+    private ApiSource resolveSourceOrThrow(String rawName) throws InvalidPollingRequestException {
+        if (rawName == null || rawName.isBlank()) {
+            throw new InvalidPollingRequestException("Source name must not be blank. Available sources: "
+                    + String.join(", ", sourceRegistry.availableSourceNames()));
         }
+        return sourceRegistry.find(rawName)
+                .orElseThrow(() -> new InvalidPollingRequestException("Unknown source '" + rawName.strip()
+                        + "'. Available sources: " + String.join(", ", sourceRegistry.availableSourceNames())));
     }
 
-    private static StorageFormat parseStorageFormat(String rawFormat) {
+    private static StorageFormat parseStorageFormat(String rawFormat) throws InvalidPollingRequestException {
         if (rawFormat.isBlank()) {
             throw new InvalidPollingRequestException("Parameter 'format' must not be blank. Supported: json, csv");
         }
         String normalized = rawFormat.strip().toUpperCase(Locale.ROOT);
-        try {
-            return StorageFormat.valueOf(normalized);
-        } catch (IllegalArgumentException e) {
-            throw new InvalidPollingRequestException(
-                    "Invalid format '" + rawFormat.strip() + "'. Supported values: json, csv", e);
+        for (StorageFormat format : StorageFormat.values()) {
+            if (format.name().equals(normalized)) {
+                return format;
+            }
         }
+        throw new InvalidPollingRequestException(
+                "Invalid format '" + rawFormat.strip() + "'. Supported values: json, csv");
     }
 
-    private static WriteMode parseWriteMode(String rawMode) {
+    private static WriteMode parseWriteMode(String rawMode) throws InvalidPollingRequestException {
         if (rawMode.isBlank()) {
             throw new InvalidPollingRequestException("Parameter 'mode' must not be blank. Supported: overwrite, append");
         }
         String normalized = rawMode.strip().toUpperCase(Locale.ROOT);
-        try {
-            return WriteMode.valueOf(normalized);
-        } catch (IllegalArgumentException e) {
-            throw new InvalidPollingRequestException(
-                    "Invalid mode '" + rawMode.strip() + "'. Supported values: overwrite, append", e);
+        for (WriteMode mode : WriteMode.values()) {
+            if (mode.name().equals(normalized)) {
+                return mode;
+            }
         }
+        throw new InvalidPollingRequestException(
+                "Invalid mode '" + rawMode.strip() + "'. Supported values: overwrite, append");
     }
 
-    private static Path parseOutputPath(String rawPath) {
+    private static Path parseOutputPath(String rawPath) throws InvalidPollingRequestException {
         if (rawPath.isBlank()) {
             throw new InvalidPollingRequestException("Parameter 'outputPath' must not be blank");
         }
@@ -376,14 +384,10 @@ public class PollingService {
             throw new InvalidPollingRequestException(
                     "Parameter 'outputPath' must point to a file, not a directory: " + stripped);
         }
-        try {
-            return Path.of(stripped);
-        } catch (InvalidPathException e) {
-            throw new InvalidPollingRequestException("Invalid 'outputPath': " + stripped, e);
-        }
+        return Path.of(stripped);
     }
 
-    private static void validateWritableFilePath(Path path) {
+    private static void validateWritableFilePath(Path path) throws InvalidPollingRequestException {
         Path normalized = path.toAbsolutePath().normalize();
         if (path.getFileName() == null || normalized.getFileName() == null || normalized.getParent() == null) {
             throw new InvalidPollingRequestException(

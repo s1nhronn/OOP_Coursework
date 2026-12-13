@@ -13,7 +13,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -26,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Component
 public final class OpenMeteoApiSource implements ApiSource {
@@ -38,6 +38,8 @@ public final class OpenMeteoApiSource implements ApiSource {
     private static final String DEFAULT_FORECAST_DAYS = "1";
     private static final String DEFAULT_TIMEZONE = "UTC";
     private static final Set<String> ALLOWED_KEYS = Set.of("latitude", "longitude", "forecast_days", "timezone");
+    private static final Pattern ZONE_OFFSET_PATTERN =
+            Pattern.compile("^(?:Z|[+-](?:(?:0\\d|1[0-7]):[0-5]\\d|18:00))$");
 
     private final HttpClientGateway http;
     private final JsonMapper mapper;
@@ -66,7 +68,8 @@ public final class OpenMeteoApiSource implements ApiSource {
     }
 
     @Override
-    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams) {
+    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams)
+            throws InvalidSourceParametersException {
         Map<String, String> sanitized = SourceSupport.sanitizeAndCheckKeys(NAME, rawParams, ALLOWED_KEYS);
 
         String latRaw = SourceSupport.requireParam(NAME, sanitized, "latitude");
@@ -86,13 +89,9 @@ public final class OpenMeteoApiSource implements ApiSource {
 
         if (sanitized.containsKey("timezone")) {
             String timezone = sanitized.get("timezone");
-            if (!"auto".equals(timezone)) {
-                try {
-                    ZoneId.of(timezone);
-                } catch (DateTimeException e) {
-                    throw new InvalidSourceParametersException(
-                            "Invalid parameters for source '" + NAME + "': invalid timezone '" + timezone + "'", e);
-                }
+            if (!isValidTimezone(timezone)) {
+                throw new InvalidSourceParametersException(
+                        "Invalid parameters for source '" + NAME + "': invalid timezone '" + timezone + "'");
             }
             normalized.put("timezone", timezone);
         }
@@ -100,8 +99,15 @@ public final class OpenMeteoApiSource implements ApiSource {
         return Collections.unmodifiableMap(normalized);
     }
 
+    private static boolean isValidTimezone(String timezone) {
+        return "auto".equals(timezone)
+                || ZoneId.getAvailableZoneIds().contains(timezone)
+                || ZONE_OFFSET_PATTERN.matcher(timezone).matches();
+    }
+
     @Override
-    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options)
+            throws InvalidSourceParametersException {
         Objects.requireNonNull(options, "options must not be null");
         Map<String, String> normalized = validateAndNormalizeParams(normalizedParams);
         Map<String, String> canonical = new LinkedHashMap<>();
@@ -114,7 +120,8 @@ public final class OpenMeteoApiSource implements ApiSource {
 
     @Override
     public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
-            throws IOException, InterruptedException, ApiHttpException, SourceParseException {
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException,
+            InvalidSourceParametersException {
         Objects.requireNonNull(options, "options must not be null");
         Map<String, String> normalized = validateAndNormalizeParams(params);
 

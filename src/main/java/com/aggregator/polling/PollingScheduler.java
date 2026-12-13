@@ -66,7 +66,8 @@ public class PollingScheduler {
         }
     }
 
-    public void start(List<PollTask> tasks, int maxConcurrency, Duration interval, PollTaskExecutor taskExecutor) {
+    public void start(List<PollTask> tasks, int maxConcurrency, Duration interval, PollTaskExecutor taskExecutor)
+            throws PollingAlreadyRunningException {
         Objects.requireNonNull(tasks, "tasks must not be null");
         Objects.requireNonNull(interval, "interval must not be null");
         Objects.requireNonNull(taskExecutor, "taskExecutor must not be null");

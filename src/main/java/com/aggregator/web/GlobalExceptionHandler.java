@@ -20,8 +20,10 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
+import java.nio.file.InvalidPathException;
 import java.time.Instant;
 import java.util.stream.Collectors;
 
@@ -33,9 +35,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             InvalidSourceParametersException.class,
             InvalidPollingRequestException.class,
+            InvalidPathException.class,
             IllegalArgumentException.class
     })
-    public ResponseEntity<ApiErrorResponse> handleDomainBadRequest(RuntimeException ex, HttpServletRequest request) {
+    public ResponseEntity<ApiErrorResponse> handleDomainBadRequest(Exception ex, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), request);
     }
 
@@ -69,7 +72,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request);
     }
 
-    @ExceptionHandler({ StorageException.class, IOException.class })
+    @ExceptionHandler({ StorageException.class, IOException.class, JacksonException.class })
     public ResponseEntity<ApiErrorResponse> handleStorageError(Exception ex, HttpServletRequest request) {
         log.error("Storage error on {}: {}", request.getRequestURI(), ex.getMessage(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Storage error: " + ex.getMessage(), request);

@@ -116,7 +116,7 @@ class UsgsEarthquakeApiSourceTest {
     }
 
     @Test
-    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() {
+    void canonicalTaskParamsNormalizesDecimalsAndAppliesDefaults() throws Exception {
         UsgsEarthquakeApiSource source = new UsgsEarthquakeApiSource(
                 mock(HttpClientGateway.class), mapper, clock, BASE_URL);
 

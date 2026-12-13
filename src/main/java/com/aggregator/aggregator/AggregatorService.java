@@ -8,8 +8,10 @@ import com.aggregator.model.SourceFetchResult.FailureKind;
 import com.aggregator.model.SourceFetchResult.Success;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.source.ApiSource;
+import com.aggregator.source.InvalidSourceParametersException;
 import com.aggregator.source.SourceParseException;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
@@ -39,14 +41,14 @@ public final class AggregatorService {
         } catch (ApiHttpException e) {
             return new Failure(
                     source.getName(), FailureKind.HTTP_ERROR, e.statusCode(), describe(e), elapsedMs(startNanos));
-        } catch (SourceParseException | DateTimeException e) {
+        } catch (SourceParseException | JacksonException | DateTimeException e) {
             return new Failure(source.getName(), FailureKind.PARSE_ERROR, null, describe(e), elapsedMs(startNanos));
         } catch (IOException e) {
             return new Failure(source.getName(), FailureKind.IO_ERROR, null, describe(e), elapsedMs(startNanos));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Failure(source.getName(), FailureKind.INTERRUPTED, null, describe(e), elapsedMs(startNanos));
-        } catch (RuntimeException e) {
+        } catch (InvalidSourceParametersException | RuntimeException e) {
             return new Failure(source.getName(), FailureKind.UNEXPECTED, null, describe(e), elapsedMs(startNanos));
         }
     }

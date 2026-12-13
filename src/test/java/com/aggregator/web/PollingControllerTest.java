@@ -16,6 +16,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.file.InvalidPathException;
 import java.util.List;
 import java.util.Map;
 
@@ -99,7 +100,8 @@ class PollingControllerTest {
     void startWithInvalidRequestOrParamsOrMalformedJsonReturns400() throws Exception {
         when(pollingService.start(any()))
                 .thenThrow(new InvalidPollingRequestException("Parameter 'n' must be >= 1"))
-                .thenThrow(new InvalidSourceParametersException("Invalid latitude"));
+                .thenThrow(new InvalidSourceParametersException("Invalid latitude"))
+                .thenThrow(new InvalidPathException("bad\u0000path", "Nul character not allowed"));
 
         mockMvc.perform(post("/polling/start")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -116,6 +118,12 @@ class PollingControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Invalid latitude"));
+
+        mockMvc.perform(post("/polling/start")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outputPath\":\"bad\\u0000path\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
 
         mockMvc.perform(post("/polling/start")
                         .contentType(MediaType.APPLICATION_JSON)

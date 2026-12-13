@@ -4,7 +4,6 @@ import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.MappingIterator;
 import tools.jackson.dataformat.csv.CsvMapper;
 import tools.jackson.dataformat.csv.CsvReadFeature;
@@ -75,7 +74,7 @@ public final class CsvDataStorage implements DataStorage {
             boolean appendToExisting = mode == WriteMode.APPEND && StorageFiles.hasContent(path);
             if (!appendToExisting) {
                 List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
-                StorageFiles.writeAtomically(path, tempFile -> writeFreshCsv(tempFile, path, rows));
+                StorageFiles.writeAtomically(path, tempFile -> writeFreshCsv(tempFile, rows));
                 return;
             }
 
@@ -85,7 +84,7 @@ public final class CsvDataStorage implements DataStorage {
             }
 
             List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
-            String serializedRows = serializeRowsWithoutHeader(path, rows);
+            String serializedRows = serializeRowsWithoutHeader(rows);
             boolean addLeadingNewline = !endsWithNewline(path);
 
             StorageFiles.writeAtomically(
@@ -116,16 +115,13 @@ public final class CsvDataStorage implements DataStorage {
                     records.add(row.toRecord(path));
                 }
                 return List.copyOf(records);
-            } catch (JacksonException e) {
-                throw new StorageException("Failed to read CSV file " + path + ": " + e.getOriginalMessage(), e);
             }
         } finally {
             readLock.unlock();
         }
     }
 
-    private void writeFreshCsv(Path tempFile, Path targetPath, List<CsvRow> rows)
-            throws IOException, StorageException {
+    private void writeFreshCsv(Path tempFile, List<CsvRow> rows) throws IOException {
         try (Writer writer = Files.newBufferedWriter(
                 tempFile, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
             if (rows.isEmpty()) {
@@ -134,19 +130,13 @@ public final class CsvDataStorage implements DataStorage {
                 return;
             }
             mapper.writer(SCHEMA.withHeader()).writeValue(writer, rows);
-        } catch (JacksonException e) {
-            throw new StorageException("Failed to write CSV file " + targetPath + ": " + e.getOriginalMessage(), e);
         }
     }
 
-    private String serializeRowsWithoutHeader(Path targetPath, List<CsvRow> rows)
-            throws IOException, StorageException {
+    private String serializeRowsWithoutHeader(List<CsvRow> rows) throws IOException {
         try (StringWriter buffer = new StringWriter()) {
             mapper.writer(SCHEMA.withoutHeader()).writeValue(buffer, rows);
             return buffer.toString();
-        } catch (JacksonException e) {
-            throw new StorageException("Failed to serialize CSV rows for " + targetPath + ": " + e.getOriginalMessage(),
-                    e);
         }
     }
 

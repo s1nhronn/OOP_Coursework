@@ -115,7 +115,7 @@ class HackerNewsApiSourceTest {
     }
 
     @Test
-    void canonicalTaskParamsAppliesDefaultTagsAndLimit() {
+    void canonicalTaskParamsAppliesDefaultTagsAndLimit() throws Exception {
         HackerNewsApiSource source = new HackerNewsApiSource(mock(HttpClientGateway.class), mapper, clock, BASE_URL);
 
         Map<String, String> compact = source.canonicalTaskParams(Map.of("query", "java"), new FetchOptions(5));

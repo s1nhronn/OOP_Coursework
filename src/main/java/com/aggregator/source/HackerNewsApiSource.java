@@ -61,7 +61,8 @@ public final class HackerNewsApiSource implements ApiSource {
     }
 
     @Override
-    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams) {
+    public Map<String, String> validateAndNormalizeParams(Map<String, String> rawParams)
+            throws InvalidSourceParametersException {
         Map<String, String> sanitized = SourceSupport.sanitizeAndCheckKeys(NAME, rawParams, ALLOWED_KEYS);
 
         String query = SourceSupport.requireParam(NAME, sanitized, "query");
@@ -92,7 +93,8 @@ public final class HackerNewsApiSource implements ApiSource {
     }
 
     @Override
-    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options) {
+    public Map<String, String> canonicalTaskParams(Map<String, String> normalizedParams, FetchOptions options)
+            throws InvalidSourceParametersException {
         Objects.requireNonNull(options, "options must not be null");
         Map<String, String> normalized = validateAndNormalizeParams(normalizedParams);
         Map<String, String> canonical = new LinkedHashMap<>();
@@ -104,7 +106,8 @@ public final class HackerNewsApiSource implements ApiSource {
 
     @Override
     public List<UnifiedRecord> fetch(Map<String, String> params, FetchOptions options)
-            throws IOException, InterruptedException, ApiHttpException, SourceParseException {
+            throws IOException, InterruptedException, ApiHttpException, SourceParseException,
+            InvalidSourceParametersException {
         Objects.requireNonNull(options, "options must not be null");
         Map<String, String> normalized = validateAndNormalizeParams(params);
 
