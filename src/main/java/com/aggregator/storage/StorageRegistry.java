@@ -1,6 +1,7 @@
 package com.aggregator.storage;
 
 import com.aggregator.model.StorageFormat;
+import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -10,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+@Component
 public final class StorageRegistry {
 
     private final Map<StorageFormat, DataStorage> storages = new EnumMap<>(StorageFormat.class);

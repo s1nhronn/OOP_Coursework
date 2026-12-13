@@ -3,6 +3,7 @@ package com.aggregator.storage;
 import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
+import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.MappingIterator;
 import tools.jackson.dataformat.csv.CsvMapper;
@@ -11,21 +12,23 @@ import tools.jackson.dataformat.csv.CsvSchema;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.locks.Lock;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
+@Component
 public final class CsvDataStorage implements DataStorage {
 
     static final CsvSchema SCHEMA = CsvSchema.builder()
@@ -42,14 +45,16 @@ public final class CsvDataStorage implements DataStorage {
             .addColumn("tags")
             .build();
 
-    private static final String EXPECTED_HEADER = StreamSupport.stream(SCHEMA.spliterator(), false)
+    static final String EXPECTED_HEADER = StreamSupport.stream(SCHEMA.spliterator(), false)
             .map(CsvSchema.Column::getName)
             .collect(Collectors.joining(","));
 
     private final CsvMapper mapper;
+    private final StorageLockManager lockManager;
 
-    public CsvDataStorage(CsvMapper mapper) {
+    public CsvDataStorage(CsvMapper mapper, StorageLockManager lockManager) {
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
+        this.lockManager = Objects.requireNonNull(lockManager, "lockManager must not be null");
     }
 
     @Override
@@ -59,54 +64,94 @@ public final class CsvDataStorage implements DataStorage {
 
     @Override
     public void save(Path path, List<UnifiedRecord> records, WriteMode mode) throws IOException, StorageException {
-        boolean appendToExisting = mode == WriteMode.APPEND && StorageFiles.hasContent(path);
-        boolean addLeadingNewline = false;
-        if (appendToExisting) {
+        Objects.requireNonNull(path, "path must not be null");
+        Objects.requireNonNull(records, "records must not be null");
+        Objects.requireNonNull(mode, "mode must not be null");
+
+        Lock writeLock = lockManager.writeLock(path);
+        writeLock.lock();
+        try {
+            boolean appendToExisting = mode == WriteMode.APPEND && StorageFiles.hasContent(path);
+            if (!appendToExisting) {
+                List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
+                StorageFiles.writeAtomically(path, tempFile -> writeFreshCsv(tempFile, path, rows));
+                return;
+            }
+
             verifyHeader(path);
             if (records.isEmpty()) {
                 return;
             }
-            addLeadingNewline = !endsWithNewline(path);
-        }
 
-        CsvSchema schema = appendToExisting ? SCHEMA.withoutHeader() : SCHEMA.withHeader();
-        OpenOption[] options = appendToExisting
-                ? new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.APPEND }
-                : new OpenOption[] { StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                        StandardOpenOption.WRITE };
+            List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
+            String serializedRows = serializeRowsWithoutHeader(path, rows);
+            boolean addLeadingNewline = !endsWithNewline(path);
 
-        List<CsvRow> rows = records.stream().map(CsvRow::from).toList();
-
-        StorageFiles.ensureParentDirectories(path);
-        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8, options)) {
-            if (addLeadingNewline) {
-                writer.write('\n');
+            StorageFiles.ensureParentDirectories(path);
+            try (Writer writer = Files.newBufferedWriter(
+                    path, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+                if (addLeadingNewline) {
+                    writer.write('\n');
+                }
+                writer.write(serializedRows);
             }
-            mapper.writer(schema).writeValue(writer, rows);
-        } catch (JacksonException e) {
-            throw new StorageException("Failed to write CSV file " + path + ": " + e.getOriginalMessage(), e);
+        } finally {
+            writeLock.unlock();
         }
     }
 
     @Override
     public List<UnifiedRecord> readAll(Path path) throws IOException, StorageException {
-        StorageFiles.requireReadableFile(path);
-        if (!StorageFiles.hasContent(path)) {
-            return List.of();
-        }
-        verifyHeader(path);
-        try (MappingIterator<CsvRow> iterator = mapper.readerFor(CsvRow.class)
-                .with(SCHEMA.withHeader())
-                .with(CsvReadFeature.EMPTY_STRING_AS_NULL)
-                .readValues(path.toFile())) {
-            List<CsvRow> rows = iterator.readAll();
-            List<UnifiedRecord> records = new ArrayList<>(rows.size());
-            for (CsvRow row : rows) {
-                records.add(row.toRecord(path));
+        Objects.requireNonNull(path, "path must not be null");
+        Lock readLock = lockManager.readLock(path);
+        readLock.lock();
+        try {
+            StorageFiles.requireReadableFile(path);
+            if (!StorageFiles.hasContent(path)) {
+                return List.of();
             }
-            return List.copyOf(records);
+            verifyHeader(path);
+            try (MappingIterator<CsvRow> iterator = mapper.readerFor(CsvRow.class)
+                    .with(SCHEMA.withHeader())
+                    .with(CsvReadFeature.EMPTY_STRING_AS_NULL)
+                    .readValues(path.toFile())) {
+                List<CsvRow> rows = iterator.readAll();
+                List<UnifiedRecord> records = new ArrayList<>(rows.size());
+                for (CsvRow row : rows) {
+                    records.add(row.toRecord(path));
+                }
+                return List.copyOf(records);
+            } catch (JacksonException e) {
+                throw new StorageException("Failed to read CSV file " + path + ": " + e.getOriginalMessage(), e);
+            }
+        } finally {
+            readLock.unlock();
+        }
+    }
+
+    private void writeFreshCsv(Path tempFile, Path targetPath, List<CsvRow> rows)
+            throws IOException, StorageException {
+        try (Writer writer = Files.newBufferedWriter(
+                tempFile, StandardCharsets.UTF_8, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            if (rows.isEmpty()) {
+                writer.write(EXPECTED_HEADER);
+                writer.write('\n');
+                return;
+            }
+            mapper.writer(SCHEMA.withHeader()).writeValue(writer, rows);
         } catch (JacksonException e) {
-            throw new StorageException("Failed to read CSV file " + path + ": " + e.getOriginalMessage(), e);
+            throw new StorageException("Failed to write CSV file " + targetPath + ": " + e.getOriginalMessage(), e);
+        }
+    }
+
+    private String serializeRowsWithoutHeader(Path targetPath, List<CsvRow> rows)
+            throws IOException, StorageException {
+        try (StringWriter buffer = new StringWriter()) {
+            mapper.writer(SCHEMA.withoutHeader()).writeValue(buffer, rows);
+            return buffer.toString();
+        } catch (JacksonException e) {
+            throw new StorageException("Failed to serialize CSV rows for " + targetPath + ": " + e.getOriginalMessage(),
+                    e);
         }
     }
 
