@@ -1,0 +1,222 @@
+{
+    "type": "FeatureCollection",
+    "metadata": {
+        "generated": 1795112292000,
+        "url": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minmagnitude=4.0&limit=5&orderby=time",
+        "title": "USGS Earthquakes",
+        "status": 200,
+        "api": "2.8.4",
+        "limit": 5,
+        "offset": 1
+    },
+    "features": [
+        {
+            "type": "Feature",
+            "properties": {
+                "mag": 4.3,
+                "place": "170 km NW of Panguna, Papua New Guinea",
+                "time": 1795102700197,
+                "updated": 1795104070040,
+                "tz": null,
+                "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000uc0h",
+                "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000uc0h&format=geojson",
+                "felt": null,
+                "cdi": null,
+                "mmi": null,
+                "alert": null,
+                "status": "reviewed",
+                "tsunami": 0,
+                "sig": 284,
+                "net": "us",
+                "code": "6000uc0h",
+                "ids": ",us6000uc0h,",
+                "sources": ",us,",
+                "types": ",origin,phase-data,",
+                "nst": 28,
+                "dmin": 2.399,
+                "rms": 1.09,
+                "gap": 123,
+                "magType": "mb",
+                "type": "earthquake",
+                "title": "M 4.3 - 170 km NW of Panguna, Papua New Guinea"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    154.2159,
+                    -5.4474,
+                    113.181
+                ]
+            },
+            "id": "us6000uc0h"
+        },
+        {
+            "type": "Feature",
+            "properties": {
+                "mag": 4.9,
+                "place": "65 km SSW of Atka, Alaska",
+                "time": 1795093522466,
+                "updated": 1795094692040,
+                "tz": null,
+                "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ubzm",
+                "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000ubzm&format=geojson",
+                "felt": null,
+                "cdi": null,
+                "mmi": 3.188,
+                "alert": null,
+                "status": "reviewed",
+                "tsunami": 0,
+                "sig": 369,
+                "net": "us",
+                "code": "6000ubzm",
+                "ids": ",us6000ubzm,aka2026wxtfwn,",
+                "sources": ",us,ak,",
+                "types": ",origin,phase-data,shakemap,",
+                "nst": 61,
+                "dmin": 0.596,
+                "rms": 0.76,
+                "gap": 145,
+                "magType": "mb",
+                "type": "earthquake",
+                "title": "M 4.9 - 65 km SSW of Atka, Alaska"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -174.66,
+                    51.6797,
+                    46.052
+                ]
+            },
+            "id": "us6000ubzm"
+        },
+        {
+            "type": "Feature",
+            "properties": {
+                "mag": 5,
+                "place": "31 km WSW of Rabaul, Papua New Guinea",
+                "time": 1795085587767,
+                "updated": 1795086470040,
+                "tz": null,
+                "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ubz1",
+                "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000ubz1&format=geojson",
+                "felt": null,
+                "cdi": null,
+                "mmi": null,
+                "alert": null,
+                "status": "reviewed",
+                "tsunami": 0,
+                "sig": 385,
+                "net": "us",
+                "code": "6000ubz1",
+                "ids": ",us6000ubz1,",
+                "sources": ",us,",
+                "types": ",origin,phase-data,",
+                "nst": 57,
+                "dmin": 0.285,
+                "rms": 0.71,
+                "gap": 48,
+                "magType": "mb",
+                "type": "earthquake",
+                "title": "M 5.0 - 31 km WSW of Rabaul, Papua New Guinea"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    151.8945,
+                    -4.2965,
+                    194.803
+                ]
+            },
+            "id": "us6000ubz1"
+        },
+        {
+            "type": "Feature",
+            "properties": {
+                "mag": 4.3,
+                "place": "Fiji region",
+                "time": 1795084614782,
+                "updated": 1795086597040,
+                "tz": null,
+                "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ubz0",
+                "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000ubz0&format=geojson",
+                "felt": null,
+                "cdi": null,
+                "mmi": null,
+                "alert": null,
+                "status": "reviewed",
+                "tsunami": 0,
+                "sig": 284,
+                "net": "us",
+                "code": "6000ubz0",
+                "ids": ",us6000ubz0,",
+                "sources": ",us,",
+                "types": ",origin,phase-data,",
+                "nst": 42,
+                "dmin": 4.239,
+                "rms": 1.37,
+                "gap": 98,
+                "magType": "mb",
+                "type": "earthquake",
+                "title": "M 4.3 - Fiji region"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -177.7237,
+                    -19.7086,
+                    445.053
+                ]
+            },
+            "id": "us6000ubz0"
+        },
+        {
+            "type": "Feature",
+            "properties": {
+                "mag": 4.7,
+                "place": "92 km W of San Juan, Peru",
+                "time": 1795079293359,
+                "updated": 1795085931040,
+                "tz": null,
+                "url": "https://earthquake.usgs.gov/earthquakes/eventpage/us6000ubyt",
+                "detail": "https://earthquake.usgs.gov/fdsnws/event/1/query?eventid=us6000ubyt&format=geojson",
+                "felt": null,
+                "cdi": null,
+                "mmi": null,
+                "alert": null,
+                "status": "reviewed",
+                "tsunami": 0,
+                "sig": 340,
+                "net": "us",
+                "code": "6000ubyt",
+                "ids": ",us6000ubyt,",
+                "sources": ",us,",
+                "types": ",origin,phase-data,",
+                "nst": 37,
+                "dmin": 3.468,
+                "rms": 1.23,
+                "gap": 160,
+                "magType": "mb",
+                "type": "earthquake",
+                "title": "M 4.7 - 92 km W of San Juan, Peru"
+            },
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -76.0248,
+                    -15.3841,
+                    10
+                ]
+            },
+            "id": "us6000ubyt"
+        }
+    ],
+    "bbox": [
+        -177.7237,
+        -19.7086,
+        10,
+        154.2159,
+        51.6797,
+        445.053
+    ]
+}
