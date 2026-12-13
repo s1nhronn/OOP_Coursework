@@ -1,0 +1,5 @@
+aggregator:
+  logging:
+    poll-log-file: target/test-logs/polling-integration.log
+  storage:
+    output-path: target/test-data/result.json
