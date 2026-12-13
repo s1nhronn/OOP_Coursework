@@ -3,10 +3,11 @@ package com.aggregator.storage;
 import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
-import com.fasterxml.jackson.databind.MappingIterator;
-import com.fasterxml.jackson.dataformat.csv.CsvMapper;
-import com.fasterxml.jackson.dataformat.csv.CsvParser;
-import com.fasterxml.jackson.dataformat.csv.CsvSchema;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.MappingIterator;
+import tools.jackson.dataformat.csv.CsvMapper;
+import tools.jackson.dataformat.csv.CsvReadFeature;
+import tools.jackson.dataformat.csv.CsvSchema;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -22,6 +23,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 public final class CsvDataStorage implements DataStorage {
 
@@ -39,7 +42,9 @@ public final class CsvDataStorage implements DataStorage {
             .addColumn("tags")
             .build();
 
-    private static final String EXPECTED_HEADER = String.join(",", SCHEMA.getColumnNames());
+    private static final String EXPECTED_HEADER = StreamSupport.stream(SCHEMA.spliterator(), false)
+            .map(CsvSchema.Column::getName)
+            .collect(Collectors.joining(","));
 
     private final CsvMapper mapper;
 
@@ -78,6 +83,8 @@ public final class CsvDataStorage implements DataStorage {
                 writer.write('\n');
             }
             mapper.writer(schema).writeValue(writer, rows);
+        } catch (JacksonException e) {
+            throw new StorageException("Failed to write CSV file " + path + ": " + e.getOriginalMessage(), e);
         }
     }
 
@@ -90,7 +97,7 @@ public final class CsvDataStorage implements DataStorage {
         verifyHeader(path);
         try (MappingIterator<CsvRow> iterator = mapper.readerFor(CsvRow.class)
                 .with(SCHEMA.withHeader())
-                .with(CsvParser.Feature.EMPTY_STRING_AS_NULL)
+                .with(CsvReadFeature.EMPTY_STRING_AS_NULL)
                 .readValues(path.toFile())) {
             List<CsvRow> rows = iterator.readAll();
             List<UnifiedRecord> records = new ArrayList<>(rows.size());
@@ -98,6 +105,8 @@ public final class CsvDataStorage implements DataStorage {
                 records.add(row.toRecord(path));
             }
             return List.copyOf(records);
+        } catch (JacksonException e) {
+            throw new StorageException("Failed to read CSV file " + path + ": " + e.getOriginalMessage(), e);
         }
     }
 

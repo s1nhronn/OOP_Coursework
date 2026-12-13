@@ -6,7 +6,7 @@ import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
@@ -25,12 +25,12 @@ public final class HackerNewsApiSource implements ApiSource {
     private static final String ITEM_URL_PREFIX = "https://news.ycombinator.com/item?id=";
 
     private final HttpClientGateway http;
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
     private final String query;
 
-    public HackerNewsApiSource(HttpClientGateway http, ObjectMapper mapper, Clock clock,
+    public HackerNewsApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
             String baseUrl, String query) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");

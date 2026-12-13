@@ -6,7 +6,7 @@ import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
@@ -30,13 +30,13 @@ public final class OpenMeteoApiSource implements ApiSource {
     private static final String DEFAULT_TEMPERATURE_UNIT = "°C";
 
     private final HttpClientGateway http;
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
     private final double latitude;
     private final double longitude;
 
-    public OpenMeteoApiSource(HttpClientGateway http, ObjectMapper mapper, Clock clock,
+    public OpenMeteoApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
             String baseUrl, double latitude, double longitude) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");

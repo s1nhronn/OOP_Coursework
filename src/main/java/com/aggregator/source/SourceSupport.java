@@ -1,7 +1,7 @@
 package com.aggregator.source;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -19,12 +19,19 @@ final class SourceSupport {
     }
 
     static <T> T parse(ObjectMapper mapper, String body, Class<T> type, String sourceName)
-            throws JsonProcessingException, SourceParseException {
-        T value = mapper.readValue(body, type);
-        if (value == null) {
+            throws SourceParseException {
+        if (body == null || body.isBlank()) {
             throw new SourceParseException(sourceName + ": empty JSON response");
         }
-        return value;
+        try {
+            T value = mapper.readValue(body, type);
+            if (value == null) {
+                throw new SourceParseException(sourceName + ": empty JSON response");
+            }
+            return value;
+        } catch (JacksonException e) {
+            throw new SourceParseException(sourceName + ": invalid JSON response: " + e.getOriginalMessage(), e);
+        }
     }
 
     private static String encode(String value) {

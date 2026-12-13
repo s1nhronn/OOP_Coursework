@@ -1,0 +1,42 @@
+server:
+  port: 8080
+
+aggregator:
+  http:
+    connect-timeout: 5s
+    request-timeout: 10s
+    user-agent: "api-aggregator/2.0.0"
+  polling:
+    n: 3
+    t: 10
+    max-concurrency: 32
+    limit: 5
+    shutdown-await-timeout: 15s
+  storage:
+    format: json
+    mode: overwrite
+    output-path: data/result.json
+  logging:
+    poll-log-file: logs/polling.log
+  sources:
+    open-meteo:
+      base-url: https://api.open-meteo.com/v1/forecast
+      default-params:
+        - latitude: "55.7558"
+          longitude: "37.6173"
+        - latitude: "52.5200"
+          longitude: "13.4050"
+    usgs-earthquake:
+      base-url: https://earthquake.usgs.gov/fdsnws/event/1/query
+      default-params:
+        - minmagnitude: "4.0"
+          orderby: "time"
+        - minmagnitude: "5.5"
+          orderby: "magnitude"
+    hacker-news:
+      base-url: https://hn.algolia.com/api/v1/search
+      default-params:
+        - query: "java"
+          tags: "story"
+        - query: "spring boot"
+          tags: "story"

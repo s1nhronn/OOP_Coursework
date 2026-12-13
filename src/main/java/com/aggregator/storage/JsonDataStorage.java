@@ -3,8 +3,9 @@ package com.aggregator.storage;
 import com.aggregator.model.StorageFormat;
 import com.aggregator.model.UnifiedRecord;
 import com.aggregator.model.WriteMode;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -17,9 +18,9 @@ public final class JsonDataStorage implements DataStorage {
     private static final TypeReference<List<UnifiedRecord>> RECORD_LIST = new TypeReference<>() {
     };
 
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
 
-    public JsonDataStorage(ObjectMapper mapper) {
+    public JsonDataStorage(JsonMapper mapper) {
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
     }
 
@@ -29,7 +30,7 @@ public final class JsonDataStorage implements DataStorage {
     }
 
     @Override
-    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) throws IOException {
+    public void save(Path path, List<UnifiedRecord> records, WriteMode mode) throws IOException, StorageException {
         List<UnifiedRecord> toWrite = new ArrayList<>();
         if (mode == WriteMode.APPEND && StorageFiles.hasContent(path)) {
             toWrite.addAll(readAll(path));
@@ -37,16 +38,24 @@ public final class JsonDataStorage implements DataStorage {
         toWrite.addAll(records);
 
         StorageFiles.ensureParentDirectories(path);
-        mapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), toWrite);
+        try {
+            mapper.writerWithDefaultPrettyPrinter().writeValue(path.toFile(), toWrite);
+        } catch (JacksonException e) {
+            throw new StorageException("Failed to write JSON file " + path + ": " + e.getOriginalMessage(), e);
+        }
     }
 
     @Override
-    public List<UnifiedRecord> readAll(Path path) throws IOException {
+    public List<UnifiedRecord> readAll(Path path) throws IOException, StorageException {
         StorageFiles.requireReadableFile(path);
         if (!StorageFiles.hasContent(path)) {
             return List.of();
         }
-        List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
-        return records == null ? List.of() : List.copyOf(records);
+        try {
+            List<UnifiedRecord> records = mapper.readValue(path.toFile(), RECORD_LIST);
+            return records == null ? List.of() : List.copyOf(records);
+        } catch (JacksonException e) {
+            throw new StorageException("Failed to read JSON file " + path + ": " + e.getOriginalMessage(), e);
+        }
     }
 }

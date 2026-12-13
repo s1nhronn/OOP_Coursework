@@ -5,7 +5,7 @@ import com.aggregator.http.HttpClientGateway;
 import com.aggregator.model.FetchOptions;
 import com.aggregator.model.UnifiedRecord;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
@@ -23,12 +23,12 @@ public final class UsgsEarthquakeApiSource implements ApiSource {
     public static final String NAME = "usgs-earthquake";
 
     private final HttpClientGateway http;
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
     private final Clock clock;
     private final String baseUrl;
     private final double minMagnitude;
 
-    public UsgsEarthquakeApiSource(HttpClientGateway http, ObjectMapper mapper, Clock clock,
+    public UsgsEarthquakeApiSource(HttpClientGateway http, JsonMapper mapper, Clock clock,
             String baseUrl, double minMagnitude) {
         this.http = Objects.requireNonNull(http, "http must not be null");
         this.mapper = Objects.requireNonNull(mapper, "mapper must not be null");
