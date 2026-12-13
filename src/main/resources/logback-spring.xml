@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <springProperty scope="context" name="POLL_LOG_FILE"
+                    source="aggregator.logging.poll-log-file"
+                    defaultValue="logs/polling.log"/>
+
+    <appender name="POLLING_FILE" class="ch.qos.logback.core.FileAppender">
+        <file>${POLL_LOG_FILE}</file>
+        <append>true</append>
+        <immediateFlush>true</immediateFlush>
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %msg%n</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <logger name="com.aggregator.polling.audit" level="INFO" additivity="false">
+        <appender-ref ref="POLLING_FILE"/>
+    </logger>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>
